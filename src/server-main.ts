@@ -735,7 +735,11 @@ const providerInfo = getProviderInfo();
 const availableProviders = Object.entries(providerInfo)
   .filter(([_, info]) => info.available)
   .map(([name]) => name);
-console.error(`✅ Available AI providers: ${availableProviders.join(', ')}`);
+// getProviderInfo() is a key-presence catalogue that knows nothing of the provider lock —
+// under the lock it would list providers whose tools are not registered.
+console.error(process.env.TACHI_PROVIDER_LOCK?.trim()
+  ? `🔒 Provider lock set — keys for other providers are ignored; only Azure-backed and keyless tools register`
+  : `✅ Available AI providers: ${availableProviders.join(', ')}`);
 
 // Async initialization function to handle dynamic imports and startup
 async function initializeServer() {

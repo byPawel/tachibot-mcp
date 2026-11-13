@@ -67,6 +67,25 @@ describe('tachibot trace text view', () => {
     expect(strip(out)).toContain('ok]0;pwned[2J[31m5Ared');
   });
 
+  it('strips bidi/zero-width characters and never prints a non-numeric thought number', () => {
+    const r = createTraceRenderer(() => 120);
+    const spoof = 'safe\u202Egnp.exe\u2066x\u2069\u200B\uFEFF';
+    // SSE JSON is only type-cast, so a hostile stream can put a string where a number belongs
+    const line = r({ type: 'thought', id: 't', name: 'n', ts: 0, thoughtNumber: '\x1b]0;pwned\x07' as unknown as number, input: spoof });
+    expect(line).not.toMatch(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/);
+    expect(strip(line)).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/);
+    expect(strip(line)).toContain('safegnp.exex');
+  });
+
+  it('keeps indentation for a child that arrives after its parent ended', () => {
+    const r = createTraceRenderer(() => 120);
+    r({ type: 'span.start', id: 'root', kind: 'tool', name: 'jury', ts: 0 });
+    r({ type: 'span.start', id: 'p', parentId: 'root', kind: 'model', name: 'parent', ts: 0 });
+    r({ type: 'span.end', id: 'p', parentId: 'root', kind: 'model', name: 'parent', ts: 0, ms: 1 });
+    const late = strip(r({ type: 'span.start', id: 'c', parentId: 'p', kind: 'model', name: 'late', ts: 0 }));
+    expect(late).toBe('    … late'); // depth 2, under the finished parent
+  });
+
   it('indents children under their tool and marks errors and fallbacks', () => {
     const r = createTraceRenderer(() => 120);
     const lines = [

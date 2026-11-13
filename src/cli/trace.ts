@@ -21,12 +21,16 @@ const c = {
 
 /**
  * Event text is model/tool output, i.e. untrusted: drop C0/C1 control characters (ESC, BEL,
- * CSI…) so it cannot emit escape sequences into the viewer's terminal. Tab/newline are kept
+ * CSI…) so it cannot emit escape sequences into the viewer's terminal, and the bidi /
+ * zero-width format characters that reorder or hide text on screen. Tab/newline are kept
  * here and collapsed by oneLine; the renderer's own colour codes are added afterwards.
  */
-function safe(s: string | undefined): string {
-  return (s ?? '').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
+function safe(s: unknown): string {
+  return String(s ?? '').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '');
 }
+
+/** Finished spans are kept so a late child still indents under them — up to this many. */
+const MAX_TRACKED_SPANS = 5000;
 
 function oneLine(s: string | undefined, max: number): string {
   const line = safe(s).replace(/\s+/g, ' ').trim();
@@ -49,15 +53,18 @@ export function createTraceRenderer(width: () => number = () => process.stdout.c
       ...(raw.degradedTo !== undefined && { degradedTo: oneLine(raw.degradedTo, 200) }),
     };
     const d = e.parentId !== undefined ? (depth.get(e.parentId) ?? 0) + 1 : 0;
-    if (e.type === 'span.start') depth.set(e.id, d);
-    else if (e.type === 'span.end') depth.delete(e.id); // children end first — don't keep finished spans forever
+    if (e.type === 'span.start') {
+      depth.set(e.id, d);
+      // bound memory on a long-running view: forget the oldest span (Map keeps insertion order)
+      if (depth.size > MAX_TRACKED_SPANS) depth.delete(depth.keys().next().value as string);
+    }
     const pad = '  '.repeat(d);
     const room = Math.max(20, width() - pad.length - 30);
     const time = new Date(e.ts).toLocaleTimeString();
 
     if (e.type === 'thought') {
       const who = e.model ? ` ${c.dim}(${e.model})${c.reset}` : '';
-      return `${pad}${c.magenta}◆ thought ${e.thoughtNumber}${c.reset}${who} ${oneLine(e.input, room)}`;
+      return `${pad}${c.magenta}◆ thought ${Number(e.thoughtNumber) || 0}${c.reset}${who} ${oneLine(e.input, room)}`;
     }
 
     if (e.type === 'span.start') {
@@ -165,7 +172,7 @@ export async function runTraceCli(argv: string[]): Promise<void> {
       continue;
     }
     if (entry.pid !== lastPid) {
-      console.log(`${c.dim}── connected to pid ${entry.pid} (${entry.cwd}) ──${c.reset}`);
+      console.log(`${c.dim}── connected to pid ${Number(entry.pid)} (${safe(entry.cwd)}) ──${c.reset}`);
       lastPid = entry.pid;
     }
     await follow(entry, createTraceRenderer());
