@@ -18,7 +18,7 @@ export interface ModelPreferences {
   modelOverrides?: Record<string, ModelConfig>;
 }
 
-import { hasGrokApiKey, hasOpenAIApiKey } from "../utils/api-keys.js";
+import { hasGrokApiKey, hasOpenAIApiKey, hasGeminiApiKey, hasPerplexityApiKey, hasOpenRouterApiKey, hasDeepSeekApiKey } from "../utils/api-keys.js";
 
 export interface ModelConfig {
   enabled: boolean;
@@ -135,7 +135,7 @@ export class ModelPreferencesManager {
     }
 
     // DeepSeek R1
-    if (process.env.DEEPSEEK_API_KEY) {
+    if (hasDeepSeekApiKey()) {
       this.preferences.modelOverrides!["deepseek_r1"] = {
         enabled: process.env.ENABLE_DEEPSEEK_R1 === "true",
         priority: parseInt(process.env.DEEPSEEK_R1_PRIORITY || "3"),
@@ -145,7 +145,7 @@ export class ModelPreferencesManager {
     }
 
     // Qwen models via OpenRouter
-    if (process.env.OPENROUTER_API_KEY) {
+    if (hasOpenRouterApiKey()) {
       this.preferences.modelOverrides!["qwen_coder"] = {
         enabled: true,
         priority: parseInt(process.env.QWEN_CODER_PRIORITY || "4"),
@@ -169,10 +169,11 @@ export class ModelPreferencesManager {
     // Check which APIs are available
     const hasGrok = hasGrokApiKey();
     const hasOpenAI = hasOpenAIApiKey();
-    const hasGemini = !!process.env.GOOGLE_API_KEY;
-    const hasPerplexity = !!process.env.PERPLEXITY_API_KEY;
-    const hasOpenRouter = !!process.env.OPENROUTER_API_KEY;
-    const hasDeepSeek = !!process.env.DEEPSEEK_API_KEY;
+    // via api-keys.ts so the provider lock is honoured
+    const hasGemini = hasGeminiApiKey();
+    const hasPerplexity = hasPerplexityApiKey();
+    const hasOpenRouter = hasOpenRouterApiKey();
+    const hasDeepSeek = hasDeepSeekApiKey();
 
     // Set up available models with default configs
     if (hasGrok) {

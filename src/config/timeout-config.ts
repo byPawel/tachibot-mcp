@@ -252,7 +252,8 @@ export { getTimeoutConfig as default };
  */
 export function reasoningTimeoutMs(provider: 'openai' | 'grok', effort?: string): number {
   const override = Number(process.env.TACHI_REASONING_TIMEOUT_MS);
-  if (Number.isFinite(override) && override > 0) return override;
+  // Clamp: setTimeout silently turns any delay above 2^31-1 ms into 1 ms.
+  if (Number.isFinite(override) && override > 0) return Math.min(override, 2_147_483_647);
   if (provider === 'grok') return 600_000;
   if (effort === 'max') return 900_000;
   if (effort === 'xhigh') return 600_000;

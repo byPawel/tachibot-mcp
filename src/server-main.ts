@@ -40,7 +40,7 @@ if (savedThemeVars.RENDER_OUTPUT) process.env.RENDER_OUTPUT = savedThemeVars.REN
 if (savedThemeVars.TACHIBOT_THEME) process.env.TACHIBOT_THEME = savedThemeVars.TACHIBOT_THEME;
 
 // Import centralized API key utilities
-import { hasGrokApiKey, hasOpenAIApiKey, hasPerplexityApiKey, hasGeminiApiKey, hasOpenRouterApiKey } from "./utils/api-keys.js";
+import { hasGrokApiKey, hasOpenAIApiKey, hasPerplexityApiKey, hasGeminiApiKey, hasOpenRouterApiKey, isProviderLocked, isAzureOpenAIRequested } from "./utils/api-keys.js";
 
 // Debug: Log API key status (for troubleshooting)
 if (process.env.DEBUG === 'true') {
@@ -737,7 +737,7 @@ const availableProviders = Object.entries(providerInfo)
   .map(([name]) => name);
 // getProviderInfo() is a key-presence catalogue that knows nothing of the provider lock —
 // under the lock it would list providers whose tools are not registered.
-console.error(process.env.TACHI_PROVIDER_LOCK?.trim()
+console.error(isProviderLocked()
   ? `🔒 Provider lock set — keys for other providers are ignored; only Azure-backed and keyless tools register`
   : `✅ Available AI providers: ${availableProviders.join(', ')}`);
 
@@ -754,6 +754,12 @@ async function initializeServer() {
   } catch (error) {
     console.error(`❌ ${error instanceof Error ? error.message : String(error)}`);
     process.exit(1);
+  }
+  // Make the transport choice visible either way — it decides where prompts are sent.
+  if (isAzureOpenAIRequested()) {
+    console.error(`☁️  OpenAI tools use Azure OpenAI${process.env.OPENAI_API_KEY ? ' (OPENAI_API_KEY is ignored)' : ''}`);
+  } else if (process.env.AZURE_OPENAI_ENDPOINT?.trim()) {
+    console.error(`ℹ️  AZURE_OPENAI_ENDPOINT is set but not used — set TACHI_OPENAI_TRANSPORT=azure to route the OpenAI tools to Azure`);
   }
 
   try {

@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { isProviderLocked } from "../utils/api-keys.js";
 import { config } from "dotenv";
 import * as path from "path";
 import { fileURLToPath } from "url";
@@ -877,7 +878,7 @@ IMPORTANT:
  * Check if Gemini is available
  */
 export function isGeminiAvailable(): boolean {
-  return !!GEMINI_API_KEY;
+  return !isProviderLocked() && !!GEMINI_API_KEY;
 }
 
 /**

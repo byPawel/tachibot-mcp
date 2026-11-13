@@ -331,7 +331,7 @@ Focus on:
  * Check if Perplexity is available
  */
 export function isPerplexityAvailable(): boolean {
-  return !!getPerplexityApiKey();
+  return hasPerplexityApiKey(); // lock-aware
 }
 
 /**

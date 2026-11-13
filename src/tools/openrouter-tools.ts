@@ -4,6 +4,7 @@
  */
 
 import { z } from "zod";
+import { isProviderLocked } from "../utils/api-keys.js";
 import { config } from "dotenv";
 import * as path from "path";
 import { fileURLToPath } from "url";
@@ -1597,7 +1598,7 @@ ${FORMAT_INSTRUCTION}`
  * Check if OpenRouter is available
  */
 export function isOpenRouterAvailable(): boolean {
-  return !!OPENROUTER_API_KEY;
+  return !isProviderLocked() && !!OPENROUTER_API_KEY;
 }
 
 /**

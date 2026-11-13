@@ -186,6 +186,16 @@ describe("provider lock end to end", () => {
     expect(keys.hasOpenRouterApiKey()).toBe(false);
     const { isGatewayEnabled } = await import("../../src/utils/openrouter-gateway");
     expect(isGatewayEnabled()).toBe(false);
+
+    // the per-module is*Available() helpers read their key at import time — they must agree,
+    // or routing/judge code picks a provider the guard then blocks
+    const { isGeminiAvailable } = await import("../../src/tools/gemini-tools");
+    const { isOpenRouterAvailable } = await import("../../src/tools/openrouter-tools");
+    const { isPerplexityAvailable } = await import("../../src/tools/perplexity-tools");
+    const { isGrokAvailable } = await import("../../src/tools/grok-tools");
+    expect([isGeminiAvailable(), isOpenRouterAvailable(), isPerplexityAvailable(), isGrokAvailable()]).toEqual([false, false, false, false]);
+    const { getAvailableTools } = await import("../../src/workflows/tool-mapper");
+    expect(getAvailableTools().filter((n: string) => /^(gemini|perplexity|grok|qwen|kimi)/.test(n))).toEqual([]);
   });
 
   it("registers only Azure-backed and keyless tools", async () => {

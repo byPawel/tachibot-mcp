@@ -2,6 +2,7 @@ import { getOpenAITransport } from "../../src/utils/openai-transport";
 import { hasOpenAIApiKey } from "../../src/utils/api-keys";
 
 const AZURE = {
+  TACHI_OPENAI_TRANSPORT: "azure",
   AZURE_OPENAI_ENDPOINT: "https://corp.openai.azure.com",
   AZURE_OPENAI_API_KEY: "az-key",
 };
@@ -44,6 +45,7 @@ describe("getOpenAITransport", () => {
 
   it("uses a Bearer Entra token when no api key is set", () => {
     const t = getOpenAITransport({
+      TACHI_OPENAI_TRANSPORT: "azure",
       AZURE_OPENAI_ENDPOINT: AZURE.AZURE_OPENAI_ENDPOINT,
       AZURE_OPENAI_AD_TOKEN: "eyJ.tok",
     })!;
@@ -73,11 +75,22 @@ describe("getOpenAITransport", () => {
   // Setting the endpoint is the opt-in to "Azure only": a broken Azure config must never
   // quietly send the request to api.openai.com with a leftover OPENAI_API_KEY.
   it.each([
-    ["no credential", { AZURE_OPENAI_ENDPOINT: AZURE.AZURE_OPENAI_ENDPOINT }],
+    ["no credential", { TACHI_OPENAI_TRANSPORT: "azure", AZURE_OPENAI_ENDPOINT: AZURE.AZURE_OPENAI_ENDPOINT }],
+    ["no endpoint", { TACHI_OPENAI_TRANSPORT: "azure" }],
+    ["mistyped transport", { ...AZURE, TACHI_OPENAI_TRANSPORT: "azur" }],
     ["plain http", { ...AZURE, AZURE_OPENAI_ENDPOINT: "http://corp.openai.azure.com" }],
     ["not a URL", { ...AZURE, AZURE_OPENAI_ENDPOINT: "corp-resource" }],
   ])("fails closed on a broken Azure config (%s)", (_name, env) => {
     expect(getOpenAITransport({ ...env, OPENAI_API_KEY: "sk-x" })).toBeNull();
+  });
+
+  // AZURE_OPENAI_* are generic names other tooling (openai SDK, LangChain, azd) exports into
+  // the shell. Their mere presence must not reroute or disable the OpenAI tools.
+  it("ignores ambient Azure variables without the explicit opt-in", () => {
+    const ambient = { AZURE_OPENAI_ENDPOINT: AZURE.AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_API_KEY: "az-key" };
+    expect(getOpenAITransport({ ...ambient, OPENAI_API_KEY: "sk-x" })!.provider).toBe("openai");
+    expect(getOpenAITransport({ ...ambient, OPENAI_API_KEY: "sk-x", TACHI_OPENAI_TRANSPORT: "openai" })!.provider).toBe("openai");
+    expect(getOpenAITransport(ambient)).toBeNull();
   });
 
   it("allows plain http only for a local mock", () => {
@@ -104,6 +117,7 @@ describe("OpenAI tools on Azure", () => {
   it("counts Azure as OpenAI being available", () => {
     delete process.env.OPENAI_API_KEY;
     delete process.env.AZURE_OPENAI_ENDPOINT;
+    delete process.env.TACHI_OPENAI_TRANSPORT;
     expect(hasOpenAIApiKey()).toBe(false);
     Object.assign(process.env, AZURE);
     expect(hasOpenAIApiKey()).toBe(true);
@@ -180,6 +194,26 @@ describe("OpenAI tools on Azure", () => {
     expect(fetched).toBe(1);
     expect(out).toContain("content filter");
     expect(out).not.toContain("partial te"); // filtered partial text is not passed off as an answer
+  });
+
+  it("bounds total time across the fallback chain when attempts time out", async () => {
+    useAzure();
+    process.env.TACHI_REASONING_TIMEOUT_MS = "30";
+    let fetched = 0;
+    global.fetch = ((_url: string, init: any) => {
+      fetched++;
+      return new Promise((_resolve, reject) => {
+        init.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" })));
+      });
+    }) as any;
+
+    const { callOpenAI } = await import("../../src/tools/openai-tools");
+    const started = Date.now();
+    const out = await callOpenAI([{ role: "user", content: "ping" }], "gpt-6-astra"); // 4-model chain
+
+    expect(fetched).toBeLessThan(4); // not 4 × the per-attempt timeout
+    expect(Date.now() - started).toBeLessThan(110);
+    expect(out).toContain("time budget");
   });
 
   it("names the missing deployment when Azure returns 404 for every model", async () => {

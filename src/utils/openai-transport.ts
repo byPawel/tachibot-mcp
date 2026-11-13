@@ -6,13 +6,13 @@
  *   - azure:  <AZURE_OPENAI_ENDPOINT>/openai/v1, `api-key` header (or an Entra ID bearer token),
  *             and the request's `model` is the tenant's DEPLOYMENT name.
  *
- * Azure wins when both are configured: setting AZURE_OPENAI_ENDPOINT is an explicit opt-in,
- * usually made because traffic must stay inside the tenant. For the same reason it FAILS
- * CLOSED — an endpoint with no credential or an unusable URL yields no transport at all,
- * never a quiet fall-through to api.openai.com on a leftover OPENAI_API_KEY.
+ * Azure is selected by `TACHI_OPENAI_TRANSPORT=azure` (or the provider lock), never by the
+ * mere presence of AZURE_OPENAI_* in the environment. Once selected it wins over
+ * OPENAI_API_KEY and FAILS CLOSED — a missing endpoint/credential or an unusable URL yields
+ * no transport at all, never a quiet fall-through to api.openai.com.
  */
 
-import { getAzureOpenAIConfig, isAzureOpenAIRequested, isProviderLocked } from "./api-keys.js";
+import { getAzureOpenAIConfig, isAzureOpenAIRequested, isAzureOpenAISelected } from "./api-keys.js";
 
 export interface OpenAITransport {
   provider: "openai" | "azure";
@@ -44,7 +44,8 @@ function parseDeployments(raw: string | undefined): Map<string, string> {
 }
 
 export function getOpenAITransport(env: Env = process.env): OpenAITransport | null {
-  const azure = getAzureOpenAIConfig(env);
+  const azureRequested = isAzureOpenAIRequested(env);
+  const azure = isAzureOpenAISelected(env) ? getAzureOpenAIConfig(env) : undefined;
   if (azure) {
     const base = azure.baseUrl;
     const query = azure.apiVersion ? `?api-version=${encodeURIComponent(azure.apiVersion)}` : "";
@@ -59,8 +60,8 @@ export function getOpenAITransport(env: Env = process.env): OpenAITransport | nu
     };
   }
 
-  // Azure requested but broken, or the provider lock is on without Azure — fail closed
-  if (isAzureOpenAIRequested(env) || isProviderLocked(env)) return null;
+  // Azure requested (transport switch or provider lock) but the config is unusable — fail closed
+  if (azureRequested) return null;
 
   const key = env.OPENAI_API_KEY;
   if (!key) return null;

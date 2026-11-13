@@ -19,7 +19,7 @@ import {
   GEMINI_MODELS,
 } from "../config/model-constants.js";
 import { validateToolInput, ValidationContext } from "../utils/input-validator.js";
-import { hasGrokApiKey, hasOpenAIApiKey } from "../utils/api-keys.js";
+import { hasGrokApiKey, hasOpenAIApiKey, hasGeminiApiKey, hasPerplexityApiKey, hasOpenRouterApiKey } from "../utils/api-keys.js";
 import { trackToolCall, estimateTokens, isTrackingEnabled } from "../utils/usage-tracker.js";
 import { jevDecideTool, JEV_DEFAULT_MODEL } from "../tools/jev-tool.js";
 import { checkStep, NON_STEP_TOOLS } from "./step-guard.js";
@@ -457,6 +457,19 @@ export async function executeWorkflowTool(
       case "grok":
       case "grok_reason":
       case "grok_brainstorm":
+        // Reasoning/creative tasks. Own body on purpose: today both constants alias the same
+        // model, but falling through to the code/debug case would silently follow it if they diverge.
+        actualModel = GrokModel.GROK_4_20_REASONING;
+        return buildResult(
+          await callGrok(
+            toMessages(prompt, systemPrompt),
+            actualModel,
+            temperature,
+            maxTokens,
+          ),
+          actualModel
+        );
+
       // grok_search has NO case here on purpose: the old one ran a plain chat call
       // (no live search, stale grok-4.20), so workflow "searches" answered from
       // training data and reported real events as unverifiable. It now falls to
@@ -809,10 +822,10 @@ export function getAvailableTools(): string[] {
   ];
 
   // Check API keys
-  if (process.env.GOOGLE_API_KEY) {
+  if (hasGeminiApiKey()) {
     tools.push("gemini_query", "gemini_brainstorm", "gemini_analyze_code");
   }
-  if (process.env.PERPLEXITY_API_KEY) {
+  if (hasPerplexityApiKey()) {
     tools.push(
       "perplexity_ask",
       "perplexity_research",
@@ -842,7 +855,7 @@ export function getAvailableTools(): string[] {
       "grok_search",
     );
   }
-  if (process.env.OPENROUTER_API_KEY) {
+  if (hasOpenRouterApiKey()) {
     tools.push(
       "qwen_coder",
       "qwen_algo",

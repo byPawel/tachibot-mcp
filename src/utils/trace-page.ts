@@ -111,12 +111,27 @@ export const TRACE_PAGE_HTML = `<!doctype html>
       n.box.insertBefore(block('output', ev.output, false), n.children);
     }
   }
+  // A reconnect replays the server's whole buffer — skip what is already on screen.
+  const seen = new Set();
+  function usage(ev) {
+    const n = nodes.get(ev.parentId);
+    if (!n) return;
+    const num = (v) => (typeof v === 'number' ? v : '?');
+    const text = num(ev.tokensIn) + ' in / ' + num(ev.tokensOut) + ' out'
+      + (typeof ev.tokensReasoning === 'number' ? ' (' + ev.tokensReasoning + ' reasoning)' : '');
+    n.head.insertBefore(el('span', 'badge', text), n.meta);
+  }
   function handle(ev) {
-    if (ev.type === 'span.end') end(ev); else add(ev);
+    const key = ev.type + ':' + ev.id;
+    if (seen.has(key)) return;
+    seen.add(key);
+    if (ev.type === 'usage') usage(ev);
+    else if (ev.type === 'span.end') end(ev);
+    else add(ev);
   }
 
   document.getElementById('clear').onclick = () => {
-    nodes.clear();
+    nodes.clear(); // "seen" is kept on purpose: a later reconnect must not bring cleared history back
     root.replaceChildren(el('div', 'empty', 'Cleared — waiting for tool calls…'));
     root.firstChild.id = 'empty';
   };

@@ -211,9 +211,12 @@ OPENAI_API_KEY=sk-abc123...
 #### Or: Azure OpenAI / Azure AI Foundry
 
 The OpenAI tools can run against your own Azure resource instead of api.openai.com.
-Azure takes precedence when both are configured, and the OpenRouter gateway is skipped.
+Azure is used only when you select it with `TACHI_OPENAI_TRANSPORT=azure` — having
+`AZURE_OPENAI_*` in your shell for other tools changes nothing. Once selected, Azure takes
+precedence over `OPENAI_API_KEY` and the OpenRouter gateway is skipped.
 
 ```bash
+TACHI_OPENAI_TRANSPORT=azure
 AZURE_OPENAI_ENDPOINT=https://your-resource.openai.azure.com
 AZURE_OPENAI_API_KEY=...            # or AZURE_OPENAI_AD_TOKEN=<Entra ID bearer token>
 # Azure addresses deployments, not model ids. Map any deployment not named after its model:
@@ -222,14 +225,14 @@ AZURE_OPENAI_DEPLOYMENTS=gpt-6-astra=corp-astra,gpt-6.1-sol=corp-sol
 
 Unmapped models are sent under their own id. Not yet verified against a live Azure resource.
 
-Once `AZURE_OPENAI_ENDPOINT` is set, a missing credential or a non-https URL disables the
-OpenAI tools rather than falling back to api.openai.com. (Plain http is accepted only for
+Once Azure is selected, a missing endpoint or credential, a non-https URL, or a mistyped
+transport value disables the OpenAI tools rather than falling back to api.openai.com. (Plain http is accepted only for
 `localhost` / `127.0.0.1`, for a local mock.)
 
 ##### Azure-only mode
 
 ```bash
-TACHI_PROVIDER_LOCK=azure
+TACHI_PROVIDER_LOCK=azure    # implies the Azure transport; TACHI_OPENAI_TRANSPORT is not needed
 # AZURE_ALLOW_WEB_SEARCH=1   # opt in to openai_search (Bing grounding leaves the compliance boundary)
 ```
 

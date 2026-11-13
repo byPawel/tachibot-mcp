@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { herdrPaneId, pickTraceOpener } from '../../src/utils/trace-open.js';
-import { createTraceRenderer, findTraceServer } from '../../src/cli/trace.js';
+import { createTraceRenderer, createReplayFilter, findTraceServer } from '../../src/cli/trace.js';
 
 const base = { url: 'http://127.0.0.1:7717/?t=abc', pid: 4242, nodePath: '/usr/bin/node', entryScript: '/x/server.js', platform: 'darwin' as const };
 const pick = (env: Record<string, string>) => pickTraceOpener({ ...base, env });
@@ -75,6 +75,23 @@ describe('tachibot trace text view', () => {
     expect(line).not.toMatch(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/);
     expect(strip(line)).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/);
     expect(strip(line)).toContain('safegnp.exex');
+  });
+
+  it('shows token usage instead of a bogus finished span', () => {
+    const r = createTraceRenderer(() => 120);
+    r({ type: 'span.start', id: 'm', kind: 'model', name: 'openai:x', ts: 0 });
+    const line = strip(r({ type: 'usage', id: 'u1', parentId: 'm', name: 'usage', ts: 0, tokensIn: 1200, tokensOut: 340, tokensReasoning: 90 }));
+    expect(line).not.toContain('✓');
+    expect(line).toContain('1200 in');
+    expect(line).toContain('340 out');
+    expect(line).toContain('90 reasoning');
+  });
+
+  it('drops events already shown when a reconnect replays the buffer', () => {
+    const fresh = createReplayFilter();
+    const a = { type: 'span.start' as const, id: 's1', kind: 'tool' as const, name: 'jury', ts: 0 };
+    const b = { type: 'span.end' as const, id: 's1', kind: 'tool' as const, name: 'jury', ts: 0, ms: 1 };
+    expect([fresh(a), fresh(b), fresh(a), fresh(b)]).toEqual([true, true, false, false]);
   });
 
   it('keeps indentation for a child that arrives after its parent ended', () => {

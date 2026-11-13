@@ -14,6 +14,7 @@
  */
 
 import http from 'node:http';
+import { isProviderLocked } from './api-keys.js';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import type { AddressInfo } from 'node:net';
@@ -73,8 +74,8 @@ function handler(req: http.IncomingMessage, res: http.ServerResponse, port: numb
       'Cache-Control': 'no-cache',
       Connection: 'keep-alive',
     });
-    // A viewer that stops reading would otherwise queue events in memory without limit:
-    // past the cap, drop the connection (the page reconnects and replays the buffer).
+    // A viewer that stops reading would otherwise queue LIVE events in memory without limit:
+    // past the cap, drop the connection (viewers reconnect and skip events they already have).
     const send = (chunk: string): void => {
       if (res.writableLength > MAX_PENDING_SSE_BYTES) {
         res.destroy();
@@ -82,7 +83,9 @@ function handler(req: http.IncomingMessage, res: http.ServerResponse, port: numb
       }
       res.write(chunk);
     };
-    for (const e of getTraceBuffer()) send(`data: ${JSON.stringify(e)}\n\n`);
+    // The replay is written unconditionally: it is bounded by the bus's ring buffer, and
+    // capping it would cut every connection mid-replay on a large buffer — a reconnect loop.
+    for (const e of getTraceBuffer()) res.write(`data: ${JSON.stringify(e)}\n\n`);
     const unsubscribe = subscribeTrace((e) => send(`data: ${JSON.stringify(e)}\n\n`));
     const ping = setInterval(() => send(': ping\n\n'), 25000);
     ping.unref();
@@ -212,7 +215,7 @@ export function initTraceUi(): void {
         }
         // Provider lock: a launched browser/terminal is a process the fetch guard cannot see.
         // The URL is logged above; open it by hand.
-        if (process.env.TACHI_PROVIDER_LOCK?.trim()) return;
+        if (isProviderLocked()) return;
         const opener = pickTraceOpener({
           url: srv.url, pid: process.pid, nodePath: process.execPath, entryScript: process.argv[1],
           env: process.env, platform: process.platform,

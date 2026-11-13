@@ -58,11 +58,20 @@ function normalizeAzureEndpoint(raw: string): string | undefined {
   return `${url.origin}${path}`;
 }
 
-/** True once AZURE_OPENAI_ENDPOINT is set — the opt-in to "OpenAI tools talk to Azure only". */
-export const isAzureOpenAIRequested = (env: Env = process.env): boolean =>
-  !!env.AZURE_OPENAI_ENDPOINT?.trim();
+/**
+ * True when the OpenAI tools are told to use Azure: `TACHI_OPENAI_TRANSPORT=azure`, or the
+ * provider lock. The opt-in is a tachibot-namespaced variable on purpose — AZURE_OPENAI_* are
+ * generic names that the openai SDK, LangChain, azd etc. export into people's shells, and
+ * their mere presence must not reroute prompts or hide the OpenAI tools.
+ * Any transport value other than "openai" counts as "Azure requested" so a typo fails closed.
+ */
+export const isAzureOpenAIRequested = (env: Env = process.env): boolean => {
+  if (isProviderLocked(env)) return true;
+  const transport = env.TACHI_OPENAI_TRANSPORT?.trim().toLowerCase();
+  return !!transport && transport !== "openai";
+};
 
-/** The usable Azure config, or undefined when Azure is not requested OR is requested but broken. */
+/** The Azure config parsed from AZURE_OPENAI_*, or undefined when absent or unusable. Does NOT check the opt-in. */
 export const getAzureOpenAIConfig = (env: Env = process.env): AzureOpenAIConfig | undefined => {
   const endpoint = env.AZURE_OPENAI_ENDPOINT?.trim();
   const apiKey = env.AZURE_OPENAI_API_KEY?.trim();
@@ -78,12 +87,15 @@ export const getAzureOpenAIConfig = (env: Env = process.env): AzureOpenAIConfig 
     deployments: env.AZURE_OPENAI_DEPLOYMENTS,
   };
 };
-export const hasAzureOpenAI = (): boolean => !!getAzureOpenAIConfig();
+/** Azure is validly selected: the lock, or exactly `TACHI_OPENAI_TRANSPORT=azure` (a typo is "requested" but not "selected"). */
+export const isAzureOpenAISelected = (env: Env = process.env): boolean =>
+  isProviderLocked(env) || env.TACHI_OPENAI_TRANSPORT?.trim().toLowerCase() === "azure";
+export const hasAzureOpenAI = (): boolean => isAzureOpenAISelected() && !!getAzureOpenAIConfig();
 
 // "OpenAI available" = a direct key OR an Azure deployment (same tools, different transport).
 // Fail closed: once Azure is requested (or the lock is on), a leftover OPENAI_API_KEY never counts.
 export const hasOpenAIApiKey = (): boolean =>
-  isAzureOpenAIRequested() || isProviderLocked() ? hasAzureOpenAI() : !!process.env.OPENAI_API_KEY;
+  isAzureOpenAIRequested() ? hasAzureOpenAI() : !!process.env.OPENAI_API_KEY;
 
 export const getPerplexityApiKey = (): string | undefined => process.env.PERPLEXITY_API_KEY;
 export const hasPerplexityApiKey = (): boolean => !isProviderLocked() && !!process.env.PERPLEXITY_API_KEY;

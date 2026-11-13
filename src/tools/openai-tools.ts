@@ -21,7 +21,7 @@ import { readFilesIntoContext } from "../utils/file-reader.js";
 import { modelFallbackEnabled, isBillingFailure, describeFailure, degradedBanner } from "../utils/fallback-policy.js";
 import { traceSpan, traceUsage, lastMessageText } from "../utils/trace-bus.js";
 import { getOpenAITransport } from "../utils/openai-transport.js";
-import { isAzureOpenAIRequested, isProviderLocked } from "../utils/api-keys.js";
+import { isAzureOpenAIRequested } from "../utils/api-keys.js";
 import { isWebSearchAllowed } from "../utils/provider-lock.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -39,9 +39,9 @@ function isFilteredResponse(data: any): boolean {
 }
 
 function notConfiguredMessage(): string {
-  return isAzureOpenAIRequested() || isProviderLocked()
-    ? `[Azure OpenAI is not usable: AZURE_OPENAI_ENDPOINT is set but it is not a valid https URL, or AZURE_OPENAI_API_KEY / AZURE_OPENAI_AD_TOKEN is missing. Not falling back to api.openai.com.]`
-    : `[OpenAI not configured. Add OPENAI_API_KEY (or AZURE_OPENAI_ENDPOINT + AZURE_OPENAI_API_KEY) to .env file]`;
+  return isAzureOpenAIRequested()
+    ? `[Azure OpenAI is selected (TACHI_OPENAI_TRANSPORT / TACHI_PROVIDER_LOCK) but not usable: AZURE_OPENAI_ENDPOINT is missing or not a valid https URL, or AZURE_OPENAI_API_KEY / AZURE_OPENAI_AD_TOKEN is missing. Not falling back to api.openai.com.]`
+    : `[OpenAI not configured. Add OPENAI_API_KEY to .env file (or select Azure: TACHI_OPENAI_TRANSPORT=azure + AZURE_OPENAI_ENDPOINT + AZURE_OPENAI_API_KEY)]`;
 }
 
 // Failures no other model/deployment should be asked to work around: bad credentials are
@@ -289,7 +289,16 @@ async function callOpenAIImpl(
   const attemptErrors: string[] = [];
   let lastError: string = '';
 
+  // The per-attempt timeout is long (up to 15 min at max effort). Without a cap on the whole
+  // chain, a hung provider would hold one call for attempts × timeout — bound it to 2×.
+  const attemptTimeoutMs = reasoningTimeoutMs('openai', reasoningEffort);
+  const chainDeadline = Date.now() + 2 * attemptTimeoutMs;
+
   for (const currentModel of modelsToTry) {
+    if (currentModel !== model && Date.now() >= chainDeadline) {
+      attemptErrors.push(`${currentModel} → not tried: overall time budget (${Math.round((2 * attemptTimeoutMs) / 1000)}s) exhausted`);
+      break;
+    }
     console.error(`🔍 TRACE: Trying model: ${currentModel}`);
     try {
       // GPT-5.x and GPT-6 use the Responses API, others use Chat Completions
@@ -339,7 +348,7 @@ async function callOpenAIImpl(
 
       // high 5 min · xhigh 10 min · max 15 min (see reasoningTimeoutMs) — a flat 180s
       // aborted real xhigh runs and silently swapped in the fallback model.
-      const timeoutMs = reasoningTimeoutMs('openai', reasoningEffort);
+      const timeoutMs = Math.max(1, Math.min(attemptTimeoutMs, chainDeadline - Date.now()));
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 

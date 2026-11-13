@@ -41,6 +41,21 @@ function secs(ms: number | undefined): string {
   return ms === undefined ? '' : `${(ms / 1000).toFixed(1)}s`;
 }
 
+/**
+ * Every reconnect replays the server's buffer. Returns a predicate that is true the first
+ * time an event is seen, so a reconnect does not print the whole history again.
+ */
+export function createReplayFilter(max = 20000): (e: TraceEvent) => boolean {
+  const seen = new Set<string>();
+  return (e) => {
+    const key = `${e.type}:${e.id}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    if (seen.size > max) seen.delete(seen.values().next().value as string);
+    return true;
+  };
+}
+
 /** Stateful renderer: tracks span depth so children indent under their tool. */
 export function createTraceRenderer(width: () => number = () => process.stdout.columns || 100) {
   const depth = new Map<string, number>();
@@ -61,6 +76,12 @@ export function createTraceRenderer(width: () => number = () => process.stdout.c
     const pad = '  '.repeat(d);
     const room = Math.max(20, width() - pad.length - 30);
     const time = new Date(e.ts).toLocaleTimeString();
+
+    if (e.type === 'usage') {
+      const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? String(v) : '?');
+      const reasoning = typeof e.tokensReasoning === 'number' ? ` (${n(e.tokensReasoning)} reasoning)` : '';
+      return `${pad}${c.dim}∑ tokens ${n(e.tokensIn)} in / ${n(e.tokensOut)} out${reasoning}${c.reset}`;
+    }
 
     if (e.type === 'thought') {
       const who = e.model ? ` ${c.dim}(${e.model})${c.reset}` : '';
@@ -120,7 +141,7 @@ export function findTraceServer(pid?: number, dir: string = getTraceRegistryDir(
   return entries.sort((a, b) => b.startedAt - a.startedAt)[0];
 }
 
-function follow(entry: TraceRegistryEntry, render: (e: TraceEvent) => string): Promise<void> {
+function follow(entry: TraceRegistryEntry, render: (e: TraceEvent) => string, isNew: (e: TraceEvent) => boolean = () => true): Promise<void> {
   return new Promise((resolve) => {
     const req = http.get(
       { host: '127.0.0.1', port: entry.port, path: `/events?t=${entry.token}`, headers: { Host: `127.0.0.1:${entry.port}` } },
@@ -140,7 +161,8 @@ function follow(entry: TraceRegistryEntry, render: (e: TraceEvent) => string): P
             buf = buf.slice(i + 2);
             if (!frame.startsWith('data: ')) continue;
             try {
-              console.log(render(JSON.parse(frame.slice(6)) as TraceEvent));
+              const event = JSON.parse(frame.slice(6)) as TraceEvent;
+              if (isNew(event)) console.log(render(event));
             } catch {
               // malformed frame — skip
             }
@@ -164,6 +186,7 @@ export async function runTraceCli(argv: string[]): Promise<void> {
   console.log(`${c.bold}TachiBot trace${c.reset} ${c.dim}— waiting for a tachibot with TACHIBOT_TRACE_UI=1… (Ctrl+C to quit)${c.reset}`);
   let lastPid: number | undefined;
 
+  let isNew = createReplayFilter();
   for (;;) {
     // a pinned pid is followed until it exits, then we fall back to the newest server
     const entry = findTraceServer(pid) ?? (pid !== undefined ? findTraceServer() : undefined);
@@ -174,8 +197,9 @@ export async function runTraceCli(argv: string[]): Promise<void> {
     if (entry.pid !== lastPid) {
       console.log(`${c.dim}── connected to pid ${Number(entry.pid)} (${safe(entry.cwd)}) ──${c.reset}`);
       lastPid = entry.pid;
+      isNew = createReplayFilter(); // event ids are per server process
     }
-    await follow(entry, createTraceRenderer());
+    await follow(entry, createTraceRenderer(), isNew);
     if (pid !== undefined && !alive(pid)) pid = undefined;
     await sleep(1000);
   }
