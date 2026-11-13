@@ -50,6 +50,23 @@ describe('pickTraceOpener', () => {
 describe('tachibot trace text view', () => {
   const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '');
 
+  // Trace text is model/tool output — it must not be able to drive the viewer's terminal
+  // (retitle it, move the cursor, write the clipboard via OSC 52, hide earlier lines).
+  it('strips terminal control sequences from untrusted event text', () => {
+    const r = createTraceRenderer(() => 120);
+    const evil = 'ok\x1b]0;pwned\x07\x1b[2J\x1b[31m\x9b5Ared\x08\x00';
+    const out = [
+      r({ type: 'span.start', id: 'a', kind: 'tool', name: evil, ts: 0 }),
+      r({ type: 'span.end', id: 'a', kind: 'tool', name: evil, ts: 0, ms: 5, output: evil }),
+      r({ type: 'span.end', id: 'b', kind: 'model', name: 'm', ts: 0, ms: 5, error: evil }),
+      r({ type: 'span.end', id: 'c', kind: 'model', name: 'm', ts: 0, ms: 5, degradedTo: evil }),
+      r({ type: 'thought', id: 't', name: 'thought 1', ts: 0, thoughtNumber: 1, model: evil, input: evil }),
+    ].join('\n');
+    // only the renderer's own SGR colour codes may remain
+    expect(strip(out)).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/);
+    expect(strip(out)).toContain('ok]0;pwned[2J[31m5Ared');
+  });
+
   it('indents children under their tool and marks errors and fallbacks', () => {
     const r = createTraceRenderer(() => 120);
     const lines = [

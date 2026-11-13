@@ -19,8 +19,17 @@ const c = {
   blue: '\x1b[34m', green: '\x1b[32m', red: '\x1b[31m', yellow: '\x1b[33m', magenta: '\x1b[35m',
 };
 
+/**
+ * Event text is model/tool output, i.e. untrusted: drop C0/C1 control characters (ESC, BEL,
+ * CSI…) so it cannot emit escape sequences into the viewer's terminal. Tab/newline are kept
+ * here and collapsed by oneLine; the renderer's own colour codes are added afterwards.
+ */
+function safe(s: string | undefined): string {
+  return (s ?? '').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
+}
+
 function oneLine(s: string | undefined, max: number): string {
-  const line = (s ?? '').replace(/\s+/g, ' ').trim();
+  const line = safe(s).replace(/\s+/g, ' ').trim();
   return line.length > max ? `${line.slice(0, Math.max(0, max - 1))}…` : line;
 }
 
@@ -32,7 +41,13 @@ function secs(ms: number | undefined): string {
 export function createTraceRenderer(width: () => number = () => process.stdout.columns || 100) {
   const depth = new Map<string, number>();
 
-  return (e: TraceEvent): string => {
+  return (raw: TraceEvent): string => {
+    const e: TraceEvent = {
+      ...raw,
+      name: oneLine(raw.name, 200),
+      ...(raw.model !== undefined && { model: oneLine(raw.model, 200) }),
+      ...(raw.degradedTo !== undefined && { degradedTo: oneLine(raw.degradedTo, 200) }),
+    };
     const d = e.parentId !== undefined ? (depth.get(e.parentId) ?? 0) + 1 : 0;
     if (e.type === 'span.start') depth.set(e.id, d);
     else if (e.type === 'span.end') depth.delete(e.id); // children end first — don't keep finished spans forever
