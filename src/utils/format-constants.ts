@@ -24,7 +24,8 @@ SECTIONS: 🧠 HEADER ───
 Blank line after. 2-4 sections max.
 
 VERDICT: ✅ pass 🫠 partial 💀 fail
-End only. One line + reason.`;
+End only, on its own final line: emoji + status + short
+self-check reason. Never put answer content in it.`;
 
 export const EMOJI_PALETTE = {
   // Section headers

@@ -16,6 +16,7 @@ import { getOpenRouterModelTimeout } from "../config/timeout-config.js";
 import { readFilesIntoContext } from "../utils/file-reader.js";
 import { modelFallbackEnabled, isBillingFailure, describeFailure, degradedBanner } from "../utils/fallback-policy.js";
 import { isProviderFailure } from "../utils/provider-failure.js";
+import { traceSpan, traceUsage, lastMessageText } from "../utils/trace-bus.js";
 
 // Load .env in-module rather than relying on import order.
 //
@@ -154,7 +155,12 @@ function withFallbackDisclosure(requested: string, fallback: string, reason: str
  * Call OpenRouter API with auto-fallback on provider quota errors
  * Includes timeout to prevent indefinite hangs
  */
-export async function callOpenRouter(
+/** Traced entry point — one span per call in the trace view (pass-through when TACHIBOT_TRACE_UI is off). */
+export function callOpenRouter(...args: Parameters<typeof callOpenRouterImpl>): Promise<string> {
+  return traceSpan('model', `openrouter:${args[1] ?? OpenRouterModel.QWEN3_CODER_NEXT}`, lastMessageText(args[0]), () => callOpenRouterImpl(...args));
+}
+
+async function callOpenRouterImpl(
   messages: Array<{ role: string; content: string }>,
   model: OpenRouterModel = OpenRouterModel.QWEN3_CODER_NEXT,
   temperature: number = 0.7,
@@ -221,6 +227,7 @@ export async function callOpenRouter(
     }
 
     const data = await response.json() as any;
+    traceUsage(data?.usage);
     const choice = data.choices?.[0];
 
     // Budget exhausted ("length"). Reasoning models can spend the whole max_tokens on
@@ -455,7 +462,7 @@ ${FORMAT_INSTRUCTION}`
     ];
 
     const model = args.useFree === true ? OpenRouterModel.QWEN3_30B : OpenRouterModel.QWEN3_CODER;
-    return await callOpenRouter(messages, model, 0.7, 3000);
+    return await callOpenRouter(messages, model, 0.7, 8000);
   }
 });
 
@@ -498,7 +505,7 @@ export const openRouterMultiModelTool = defineModelTool({
       return `[Model ${args.model} not available]`;
     }
 
-    return await callOpenRouter(messages, selectedModel, args.temperature || 0.7, 4000);
+    return await callOpenRouter(messages, selectedModel, args.temperature || 0.7, 8000);
   }
 });
 
@@ -792,7 +799,7 @@ ${FORMAT_INSTRUCTION}`
     // needs the headroom; 180s/240s previously caused timeouts).
     const reportFn = reportProgress ?? (async () => {});
     return await withHeartbeat(
-      () => callOpenRouter(messages, OpenRouterModel.KIMI_K3, 0.4, 3000, {
+      () => callOpenRouter(messages, OpenRouterModel.KIMI_K3, 0.4, 12000, {
         top_p: 0.9,
         presence_penalty: 0.1,
         frequency_penalty: 0.2
@@ -857,7 +864,7 @@ ${FORMAT_INSTRUCTION}`;
 
     const reportFn = reportProgress ?? (async () => {});
     return await withHeartbeat(
-      () => callOpenRouter(messages, OpenRouterModel.KIMI_K3, 0.3, 4000),
+      () => callOpenRouter(messages, OpenRouterModel.KIMI_K3, 0.3, 12000),
       reportFn,
       240000
     );
@@ -866,7 +873,7 @@ ${FORMAT_INSTRUCTION}`;
 
 // kimi_decompose configuration
 const DECOMPOSE_TEMPERATURE = 0.3;
-const DECOMPOSE_MAX_TOKENS = 4500;
+const DECOMPOSE_MAX_TOKENS = 12000; // was 4500 — decompositions were cut mid-task (Oct 31)
 // Timeout inherited from getOpenRouterModelTimeout() — Kimi → 600s (Agent Swarm).
 
 /**
@@ -1266,7 +1273,7 @@ ${FORMAT_INSTRUCTION}`;
     const temp = taskTemperatures[args.task || "review"] ?? 0.3;
     const reportFn = reportProgress ?? (async () => {});
     return await withHeartbeat(
-      () => callOpenRouter(messages, OpenRouterModel.MINIMAX_M3, temp, 4000),
+      () => callOpenRouter(messages, OpenRouterModel.MINIMAX_M3, temp, 8000),
       reportFn
     );
   }
@@ -1344,7 +1351,7 @@ ${FORMAT_INSTRUCTION}`
 
     const reportFn = reportProgress ?? (async () => {});
     return await withHeartbeat(
-      () => callOpenRouter(messages, OpenRouterModel.MINIMAX_M3, 0.3, 4000),
+      () => callOpenRouter(messages, OpenRouterModel.MINIMAX_M3, 0.3, 8000),
       reportFn
     );
   }

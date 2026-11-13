@@ -53,7 +53,7 @@ steps:
     condition:
       if: "gate.answers.grounded.noul < 0.6"
     input:
-      text: "Revise this answer using the new evidence. Remove or flag any claim the evidence does not support.\n\nQUESTION:\n${query}\n\nORIGINAL ANSWER:\n${first_answer}\n\nNEW EVIDENCE:\n${extra_evidence}"
+      text: "Revise this answer using the new evidence. Correct or cut a claim ONLY if the new evidence CONTRADICTS it. A claim the new evidence merely does not mention stays, marked [unconfirmed by second search]. If the new evidence found nothing at all, return the original answer unchanged with a one-line note saying so — absence of evidence is not contradiction.\n\nQUESTION:\n${query}\n\nORIGINAL ANSWER:\n${first_answer}\n\nNEW EVIDENCE:\n${extra_evidence}"
     maxTokens: 3000
     output:
       variable: revised_answer

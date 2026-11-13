@@ -1,0 +1,160 @@
+/**
+ * `tachibot trace [--pid <pid>]` — live text view of a running tachibot's trace
+ * stream, for any terminal pane. Finds the server through the 0600 registry
+ * written by trace-server.ts (newest live one, or the given pid) and follows
+ * the SSE stream; reconnects to the newest server if the current one exits.
+ *
+ * Append-only output (no screen redraw) so it works in every terminal and
+ * scrollback stays intact.
+ */
+
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { getTraceRegistryDir, type TraceRegistryEntry } from '../utils/trace-server.js';
+import type { TraceEvent } from '../utils/trace-bus.js';
+
+const c = {
+  reset: '\x1b[0m', dim: '\x1b[2m', bold: '\x1b[1m',
+  blue: '\x1b[34m', green: '\x1b[32m', red: '\x1b[31m', yellow: '\x1b[33m', magenta: '\x1b[35m',
+};
+
+function oneLine(s: string | undefined, max: number): string {
+  const line = (s ?? '').replace(/\s+/g, ' ').trim();
+  return line.length > max ? `${line.slice(0, Math.max(0, max - 1))}…` : line;
+}
+
+function secs(ms: number | undefined): string {
+  return ms === undefined ? '' : `${(ms / 1000).toFixed(1)}s`;
+}
+
+/** Stateful renderer: tracks span depth so children indent under their tool. */
+export function createTraceRenderer(width: () => number = () => process.stdout.columns || 100) {
+  const depth = new Map<string, number>();
+
+  return (e: TraceEvent): string => {
+    const d = e.parentId !== undefined ? (depth.get(e.parentId) ?? 0) + 1 : 0;
+    if (e.type === 'span.start') depth.set(e.id, d);
+    else if (e.type === 'span.end') depth.delete(e.id); // children end first — don't keep finished spans forever
+    const pad = '  '.repeat(d);
+    const room = Math.max(20, width() - pad.length - 30);
+    const time = new Date(e.ts).toLocaleTimeString();
+
+    if (e.type === 'thought') {
+      const who = e.model ? ` ${c.dim}(${e.model})${c.reset}` : '';
+      return `${pad}${c.magenta}◆ thought ${e.thoughtNumber}${c.reset}${who} ${oneLine(e.input, room)}`;
+    }
+
+    if (e.type === 'span.start') {
+      return e.kind === 'tool'
+        ? `${pad}${c.bold}${c.blue}▶ ${e.name}${c.reset} ${c.dim}${time}${c.reset}`
+        : `${pad}${c.dim}… ${e.name}${c.reset}`;
+    }
+
+    // span.end
+    if (e.error) {
+      return `${pad}${c.red}✗ ${e.name}${c.reset} ${c.dim}${secs(e.ms)}${c.reset} ${c.red}${oneLine(e.error, room)}${c.reset}`;
+    }
+    const fallback = e.degradedTo ? ` ${c.yellow}↳ fell back to ${e.degradedTo}${c.reset}` : '';
+    if (e.kind === 'tool') {
+      return `${pad}${c.green}■ ${e.name}${c.reset} ${c.dim}done ${secs(e.ms)}${c.reset}\n${pad}  ${c.dim}${oneLine(e.output, room)}${c.reset}`;
+    }
+    return `${pad}${c.green}✓ ${e.name}${c.reset} ${c.dim}${secs(e.ms)}${c.reset}${fallback}`;
+  };
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** Newest live registry entry, or the one for `pid`. Stale files are removed. */
+export function findTraceServer(pid?: number, dir: string = getTraceRegistryDir()): TraceRegistryEntry | undefined {
+  let files: string[];
+  try {
+    files = fs.readdirSync(dir).filter((f) => f.endsWith('.json'));
+  } catch {
+    return undefined;
+  }
+  const entries: TraceRegistryEntry[] = [];
+  for (const f of files) {
+    const file = path.join(dir, f);
+    try {
+      const entry = JSON.parse(fs.readFileSync(file, 'utf8')) as TraceRegistryEntry;
+      if (!alive(entry.pid)) {
+        fs.rmSync(file, { force: true });
+        continue;
+      }
+      entries.push(entry);
+    } catch {
+      // half-written or foreign file — ignore
+    }
+  }
+  if (pid !== undefined) return entries.find((e) => e.pid === pid);
+  return entries.sort((a, b) => b.startedAt - a.startedAt)[0];
+}
+
+function follow(entry: TraceRegistryEntry, render: (e: TraceEvent) => string): Promise<void> {
+  return new Promise((resolve) => {
+    const req = http.get(
+      { host: '127.0.0.1', port: entry.port, path: `/events?t=${entry.token}`, headers: { Host: `127.0.0.1:${entry.port}` } },
+      (res) => {
+        if (res.statusCode !== 200) {
+          res.resume();
+          resolve();
+          return;
+        }
+        let buf = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk: string) => {
+          buf += chunk;
+          let i: number;
+          while ((i = buf.indexOf('\n\n')) >= 0) {
+            const frame = buf.slice(0, i);
+            buf = buf.slice(i + 2);
+            if (!frame.startsWith('data: ')) continue;
+            try {
+              console.log(render(JSON.parse(frame.slice(6)) as TraceEvent));
+            } catch {
+              // malformed frame — skip
+            }
+          }
+        });
+        res.on('end', resolve);
+        res.on('error', () => resolve());
+      },
+    );
+    req.on('error', () => resolve());
+  });
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export async function runTraceCli(argv: string[]): Promise<void> {
+  const pidArg = argv.indexOf('--pid');
+  let pid = pidArg >= 0 ? Number(argv[pidArg + 1]) : undefined;
+  if (pid !== undefined && !Number.isInteger(pid)) pid = undefined;
+
+  console.log(`${c.bold}TachiBot trace${c.reset} ${c.dim}— waiting for a tachibot with TACHIBOT_TRACE_UI=1… (Ctrl+C to quit)${c.reset}`);
+  let lastPid: number | undefined;
+
+  for (;;) {
+    // a pinned pid is followed until it exits, then we fall back to the newest server
+    const entry = findTraceServer(pid) ?? (pid !== undefined ? findTraceServer() : undefined);
+    if (!entry) {
+      await sleep(1500);
+      continue;
+    }
+    if (entry.pid !== lastPid) {
+      console.log(`${c.dim}── connected to pid ${entry.pid} (${entry.cwd}) ──${c.reset}`);
+      lastPid = entry.pid;
+    }
+    await follow(entry, createTraceRenderer());
+    if (pid !== undefined && !alive(pid)) pid = undefined;
+    await sleep(1000);
+  }
+}

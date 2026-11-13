@@ -18,6 +18,9 @@ import { jest } from "@jest/globals";
 if (!process.env.OPENROUTER_API_KEY) {
   process.env.OPENROUTER_API_KEY = "jev-workflow-fake-key";
 }
+if (!process.env.GROK_API_KEY) {
+  process.env.GROK_API_KEY = "jev-workflow-fake-grok-key";
+}
 
 const { executeWorkflowTool, executeJevStep, executeRegisteredTool } = await import(
   "../../src/workflows/tool-mapper.js"
@@ -110,6 +113,27 @@ describe("unknown workflow tools no longer fall back to GPT", () => {
     expect(String(captured.body.model)).toMatch(/^deepseek\//);
     expect(modelUsed).toBe("deepseek_reason");
     expect(result).toContain("deepseek reply");
+  });
+
+  it("grok_search runs the real search tool (Responses API + web_search), not a plain chat call", async () => {
+    global.fetch = jest.fn(async (url: string | URL | Request, init?: any) => {
+      captured.calls++;
+      captured.url = url.toString();
+      captured.body = JSON.parse(init?.body ?? "{}");
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          output: [{ type: "message", content: [{ type: "output_text", text: "searched reply" }] }],
+          usage: { input_tokens: 1, output_tokens: 1 },
+        }),
+      } as Response;
+    }) as typeof fetch;
+    const { result, modelUsed } = await executeWorkflowTool("grok_search", { query: "DevDay 2026", recency: "month" });
+    expect(captured.url).toBe("https://api.x.ai/v1/responses");
+    expect(JSON.stringify(captured.body.tools)).toContain("web_search");
+    expect(modelUsed).toBe("grok_search");
+    expect(result).toContain("searched reply");
   });
 
   it("refuses workflow-control tools as steps", async () => {

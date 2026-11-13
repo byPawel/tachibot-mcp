@@ -1,0 +1,181 @@
+/**
+ * Trace bus — live events for the browser trace view (tool calls, model calls,
+ * nextThought steps). Off unless TACHIBOT_TRACE_UI=1; when off every helper is
+ * a pass-through, so the hot path pays nothing.
+ *
+ * Spans nest via AsyncLocalStorage: a model call made inside a tool's execute()
+ * gets that tool span as its parent, so the page can draw a tree.
+ *
+ * Events never touch stdout (stdout is the MCP stdio transport).
+ */
+
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+export type SpanKind = 'tool' | 'model';
+
+export interface TraceEvent {
+  type: 'span.start' | 'span.end' | 'thought' | 'usage';
+  id: string;
+  parentId?: string;
+  kind?: SpanKind;
+  name: string;
+  ts: number;
+  /** span.start: what went in (truncated) */
+  input?: string;
+  /** span.end: what came out (truncated) */
+  output?: string;
+  ms?: number;
+  error?: string;
+  /** span.end on a model span: model that actually answered when a fallback fired */
+  degradedTo?: string;
+  /** thought */
+  thoughtNumber?: number;
+  model?: string;
+  /** usage: tokens the current model call spent (as the provider reported them) */
+  tokensIn?: number;
+  tokensOut?: number;
+  tokensReasoning?: number;
+}
+
+const PREVIEW_CHARS = 4000;
+const BUFFER_SIZE = 1000;
+
+const context = new AsyncLocalStorage<string>();
+const listeners = new Set<(e: TraceEvent) => void>();
+const buffer: TraceEvent[] = [];
+let seq = 0;
+let onFirstEvent: (() => void) | undefined;
+
+export function isTraceEnabled(): boolean {
+  const v = process.env.TACHIBOT_TRACE_UI?.toLowerCase();
+  return v === '1' || v === 'true' || v === 'on';
+}
+
+/** Hook run once, before the first event is emitted (the server uses it to start lazily). */
+export function setTraceStartHook(fn: (() => void) | undefined): void {
+  onFirstEvent = fn;
+}
+
+export function subscribeTrace(fn: (e: TraceEvent) => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+/** Events emitted so far (bounded) — replayed to a page that connects late. */
+export function getTraceBuffer(): readonly TraceEvent[] {
+  return buffer;
+}
+
+export function resetTrace(): void {
+  buffer.length = 0;
+  listeners.clear();
+  seq = 0;
+  onFirstEvent = undefined;
+}
+
+export function preview(value: unknown): string {
+  let s: string;
+  if (typeof value === 'string') s = value;
+  else {
+    try {
+      s = JSON.stringify(value, null, 2) ?? String(value);
+    } catch {
+      s = String(value);
+    }
+  }
+  return s.length > PREVIEW_CHARS ? `${s.slice(0, PREVIEW_CHARS)}… [+${s.length - PREVIEW_CHARS} chars]` : s;
+}
+
+/** Text of the last message in a chat-messages array (the prompt worth showing). */
+export function lastMessageText(messages: Array<{ content: string }> | undefined): string {
+  return messages?.length ? String(messages[messages.length - 1].content ?? '') : '';
+}
+
+/** Reads `answered by Y` out of a `[degraded: …; answered by Y]` banner (fallback-policy.ts). */
+export function parseDegradedTo(text: unknown): string | undefined {
+  if (typeof text !== 'string' || !text.startsWith('[degraded:')) return undefined;
+  return /answered by ([^\]\s]+)\]/.exec(text)?.[1];
+}
+
+function emit(e: TraceEvent): void {
+  if (onFirstEvent) {
+    const hook = onFirstEvent;
+    onFirstEvent = undefined;
+    try {
+      hook();
+    } catch {
+      // trace view is best-effort — never break a tool call
+    }
+  }
+  buffer.push(e);
+  if (buffer.length > BUFFER_SIZE) buffer.shift();
+  for (const fn of listeners) {
+    try {
+      fn(e);
+    } catch {
+      // a broken subscriber must not affect the call being traced
+    }
+  }
+}
+
+function resultText(result: unknown): unknown {
+  // MCP tool results are often { type: 'text', text } or { content: [...] }
+  if (result && typeof result === 'object') {
+    const r = result as { text?: unknown; content?: unknown };
+    if (typeof r.text === 'string') return r.text;
+    if (Array.isArray(r.content)) return r.content.map((c: { text?: string }) => c?.text ?? '').join('');
+  }
+  return result;
+}
+
+/** Run fn as a traced span. Disabled → plain call. */
+export async function traceSpan<T>(kind: SpanKind, name: string, input: unknown, fn: () => Promise<T>): Promise<T> {
+  if (!isTraceEnabled()) return fn();
+
+  const id = `s${++seq}`;
+  const parentId = context.getStore();
+  const start = Date.now();
+  emit({ type: 'span.start', id, parentId, kind, name, ts: start, input: preview(input) });
+
+  try {
+    const result = await context.run(id, fn);
+    const out = resultText(result);
+    emit({
+      type: 'span.end', id, parentId, kind, name, ts: Date.now(), ms: Date.now() - start,
+      output: preview(out),
+      degradedTo: kind === 'model' ? parseDegradedTo(out) : undefined,
+    });
+    return result;
+  } catch (err) {
+    emit({
+      type: 'span.end', id, parentId, kind, name, ts: Date.now(), ms: Date.now() - start,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    throw err;
+  }
+}
+
+/**
+ * Token usage of the model call in progress, attached to its span. Reads the common
+ * shapes (OpenAI chat/Responses, OpenRouter, xAI, Gemini usageMetadata). No-op when off.
+ */
+export function traceUsage(usage: unknown): void {
+  if (!isTraceEnabled() || !usage || typeof usage !== 'object') return;
+  const u = usage as Record<string, any>;
+  const num = (...v: unknown[]) => v.find((x): x is number => typeof x === 'number');
+  const tokensIn = num(u.prompt_tokens, u.input_tokens, u.promptTokenCount);
+  const tokensOut = num(u.completion_tokens, u.output_tokens, u.candidatesTokenCount);
+  const tokensReasoning = num(u.completion_tokens_details?.reasoning_tokens, u.output_tokens_details?.reasoning_tokens, u.thoughtsTokenCount);
+  if (tokensIn === undefined && tokensOut === undefined) return;
+  emit({ type: 'usage', id: `u${++seq}`, parentId: context.getStore(), name: 'usage', ts: Date.now(), tokensIn, tokensOut, tokensReasoning });
+}
+
+/** A nextThought step, attached to whatever span is current (normally the nextThought tool). */
+export function traceThought(thoughtNumber: number, content: string, model?: string, modelResponse?: string): void {
+  if (!isTraceEnabled()) return;
+  emit({
+    type: 'thought', id: `t${++seq}`, parentId: context.getStore(), name: `thought ${thoughtNumber}`,
+    ts: Date.now(), thoughtNumber, model, input: preview(content),
+    output: modelResponse === undefined ? undefined : preview(modelResponse),
+  });
+}

@@ -59,8 +59,11 @@ import { z } from "zod";
 import { InstructionOrchestrator } from "./orchestrator-instructions.js";
 import { validateToolInput, sanitizeForLogging } from "./utils/input-validator.js";
 import { isToolEnabled, logToolConfiguration } from "./utils/tool-config.js";
-import { renderOutput } from "./utils/ansi-renderer.js";
+import { renderOutput, stripAnsi } from "./utils/ansi-renderer.js";
+import { allowAnsiForClient } from "./utils/client-render.js";
 import { getToolAnnotations } from "./utils/tool-annotations.js";
+import { traceSpan } from "./utils/trace-bus.js";
+import { initTraceUi } from "./utils/trace-server.js";
 import { truncateSmart } from "./utils/stream-distill.js";
 import { trackToolCall, inferModelFromTool, estimateTokens, isTrackingEnabled, getUsageSummary, getAllReposSummary, getStatsJson, resetStats } from "./utils/usage-tracker.js";
 import { checkForUpdates } from "./utils/update-checker.js";
@@ -143,6 +146,21 @@ const orchestrator = new InstructionOrchestrator();
 
 // Set MCP server reference for collaborative orchestrator
 collaborativeOrchestrator.setMCPServer(server);
+
+/** Name the connected MCP client sent in initialize (e.g. "claude-code", "claude-ai"). */
+let loggedClientName: string | undefined;
+function getConnectedClientName(): string | undefined {
+  try {
+    const name = server.sessions[0]?.server?.getClientVersion?.()?.name;
+    if (name && name !== loggedClientName) {
+      loggedClientName = name;
+      console.error(`🔌 MCP client: ${name} (ANSI ${allowAnsiForClient(name) ? 'on' : 'off'})`);
+    }
+    return name;
+  } catch {
+    return undefined;
+  }
+}
 
 // Track registered tools to prevent duplicates
 const registeredTools = new Set<string>();
@@ -256,7 +274,7 @@ function safeAddTool(tool: MCPTool): void {
       ...tool,
       ...(annotations && { annotations }),
       execute: async (...args: Parameters<typeof originalExecute>) => {
-        const result = await originalExecute(...args);
+        const result = await traceSpan('tool', tool.name, args[0], () => originalExecute(...args));
 
         // Track usage (fire and forget, don't block)
         if (isTrackingEnabled()) {
@@ -287,7 +305,11 @@ function safeAddTool(tool: MCPTool): void {
           if (raw.length > MAX_RAW_CHARS) {
             raw = truncateSmart(raw, MAX_RAW_CHARS);
           }
-          const rendered = renderOutput(raw, { model, summary: tool.name });
+          // GUI clients (Claude Desktop, Cursor…) can't display ANSI — send clean
+          // markdown there; terminal clients keep the configured RENDER_OUTPUT.
+          const rendered = allowAnsiForClient(getConnectedClientName())
+            ? renderOutput(raw, { model, summary: tool.name })
+            : stripAnsi(renderOutput(raw, { model, summary: tool.name, mode: 'markdown' }));
           return { type: "text" as const, text: rendered };
         }
         return result;
@@ -753,6 +775,7 @@ async function initializeServer() {
     console.error(`Mode: ${config.isClaudeCode ? 'Claude Code' : 'Standalone'}`);
     console.error(`Tools registered: ${registeredTools.size} active (${totalTools} available)`);
     logToolConfiguration();
+    initTraceUi();
     if (config.isClaudeCode) {
       console.error(`Claude model: ${config.claudeModel}`);
     }

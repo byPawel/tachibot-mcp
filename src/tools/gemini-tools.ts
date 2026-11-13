@@ -27,6 +27,7 @@ import { getTimeoutConfig } from "../config/timeout-config.js";
 import { readFilesIntoContext } from "../utils/file-reader.js";
 import { defineModelTool } from "./factory/define-model-tool.js";
 import { filesField } from "./factory/base-schemas.js";
+import { traceSpan, traceUsage } from "../utils/trace-bus.js";
 // Note: renderOutput is applied centrally in server.ts safeAddTool() - no need to import here
 
 // Load .env here rather than relying on a sibling module to have done it.
@@ -95,7 +96,12 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  *      which lives in utils/judge-runner.ts rather than here — a Gemini helper silently
  *      answering as GPT would be a surprise to every other caller.
  */
-export async function callGemini(
+/** Traced entry point — one span per call in the trace view (pass-through when TACHIBOT_TRACE_UI is off). */
+export function callGemini(...args: Parameters<typeof callGeminiImpl>): Promise<string> {
+  return traceSpan('model', `gemini:${args[1] ?? GEMINI_MODELS.GEMINI_3_PRO}`, args[0], () => callGeminiImpl(...args));
+}
+
+async function callGeminiImpl(
   prompt: string,
   model: string = GEMINI_MODELS.GEMINI_3_PRO,
   systemPrompt?: string,
@@ -274,6 +280,7 @@ async function callGeminiAttempt(
     }
 
     const data = await response.json() as any;
+    traceUsage(data?.usageMetadata);
 
     // Debug logging for response structure
     if (!data.candidates?.[0]?.content?.parts?.[0]?.text) {
@@ -823,6 +830,7 @@ IMPORTANT:
       }
 
       const data = await response.json() as any;
+      traceUsage(data?.usageMetadata);
 
       // Extract response text
       const candidate = data.candidates?.[0];

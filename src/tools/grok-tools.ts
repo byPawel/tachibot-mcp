@@ -4,6 +4,7 @@
  */
 
 import { z } from "zod";
+import { reasoningTimeoutMs } from '../config/timeout-config.js';
 import { config } from "dotenv";
 import * as path from 'path';
 import { fileURLToPath } from 'url';
@@ -18,6 +19,7 @@ import { tryOpenRouterGateway, isGatewayEnabled } from "../utils/openrouter-gate
 import { withHeartbeat } from "../utils/streaming-helper.js";
 import { readFilesIntoContext } from "../utils/file-reader.js";
 import { modelFallbackEnabled, degradedBanner } from "../utils/fallback-policy.js";
+import { traceSpan, traceUsage, lastMessageText } from "../utils/trace-bus.js";
 // Note: renderOutput is applied centrally in server.ts safeAddTool() - no need to import here
 
 const __filename = fileURLToPath(import.meta.url);
@@ -80,7 +82,12 @@ export enum GrokModel {
  *   - 'code-analysis': Relaxed for code analysis tools
  *   - 'llm-orchestration': Medium for LLM-to-LLM calls
  */
-export async function callGrok(
+/** Traced entry point — one span per call in the trace view (pass-through when TACHIBOT_TRACE_UI is off). */
+export function callGrok(...args: Parameters<typeof callGrokImpl>): Promise<string> {
+  return traceSpan('model', `grok:${args[1] ?? GrokModel.GROK_4_7}`, lastMessageText(args[0]), () => callGrokImpl(...args));
+}
+
+async function callGrokImpl(
   messages: Array<{ role: string; content: string }>,
   model: GrokModel = GrokModel.GROK_4_7,
   temperature: number = 0.7,
@@ -118,7 +125,8 @@ export async function callGrok(
   // Grok 4.x reasoning can take 60-90s; 4.3/4.5 flagship and multi-agent can take longer
   const isReasoning = model.includes('reasoning') || model.includes('multi-agent');
   const isFlagship = model.includes('4.20') || /^grok-4\.\d/.test(model); // 4.3/4.5/4.6/4.7…
-  const timeoutMs = isFlagship ? 180000 : (isReasoning ? 120000 : 60000);
+  // flagship reasoning: xAI recommends ≥900s for high/xhigh; 180s timed out a council debate
+  const timeoutMs = isFlagship ? reasoningTimeoutMs('grok') : (isReasoning ? 120000 : 60000);
 
   try {
     // For Grok 4+ models, we need to handle reasoning tokens specially
@@ -165,6 +173,7 @@ export async function callGrok(
     }
 
     const data = await response.json() as any;
+    traceUsage(data?.usage);
     const content = data.choices?.[0]?.message?.content;
     
     // Handle Grok 4's reasoning tokens

@@ -12,6 +12,7 @@ import { isModelAvailable, getAvailableModelNames } from "./utils/model-availabi
 import { formatMemorySaveHint, MemorySaveData, MemorySaveHint } from "./utils/memory-provider.js";
 import { stripFormatting } from "./utils/format-stripper.js";
 import { FORMAT_INSTRUCTION } from "./utils/format-constants.js";
+import { traceThought } from "./utils/trace-bus.js";
 // import { icon } from "./utils/ink-renderer.js";
 // Ink disabled - using plain emojis instead
 const icon = (name: string): string => {
@@ -231,6 +232,7 @@ export class SequentialThinking {
     // Add the thought
     session.thoughts.push(newThought);
     session.currentThought = newThought.number;
+    traceThought(newThought.number, thought, model, newThought.modelResponse);
 
     // Update total thoughts if provided
     if (totalThoughts !== undefined) {
@@ -888,6 +890,7 @@ export class SequentialThinking {
     // Add the thought
     session.thoughts.push(newThought);
     session.currentThought = newThought.number;
+    traceThought(newThought.number, thought, model, newThought.modelResponse);
 
     // Update total thoughts if provided
     if (totalThoughts !== undefined) {

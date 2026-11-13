@@ -242,3 +242,20 @@ export const timeouts = getTimeoutConfig();
 
 // Re-export for convenience
 export { getTimeoutConfig as default };
+
+/**
+ * Hard request timeout for a reasoning model call. Provider docs (Oct 2026) give no
+ * fixed latency ceiling: OpenAI recommends budgeting ~10–15 min for xhigh (more for
+ * max), xAI up to 900s for Grok 4.7 at high/xhigh (we allow 600s). The old flat 180s cut real runs
+ * (gpt-6-astra xhigh on a council prompt fell back to gpt-6-sol). Progress heartbeats
+ * keep the MCP call alive meanwhile. TACHI_REASONING_TIMEOUT_MS overrides every tier.
+ */
+export function reasoningTimeoutMs(provider: 'openai' | 'grok', effort?: string): number {
+  const override = Number(process.env.TACHI_REASONING_TIMEOUT_MS);
+  if (Number.isFinite(override) && override > 0) return override;
+  if (provider === 'grok') return 600_000;
+  if (effort === 'max') return 900_000;
+  if (effort === 'xhigh') return 600_000;
+  if (effort === 'high') return 300_000;
+  return 90_000;
+}

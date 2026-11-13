@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { reasoningTimeoutMs } from '../config/timeout-config.js';
 import { defineModelTool } from "./factory/define-model-tool.js";
 import { filesField, reasoningContextField } from "./factory/base-schemas.js";
 import { config } from "dotenv";
@@ -18,6 +19,7 @@ import { stripFormatting } from "../utils/format-stripper.js";
 import { withHeartbeat } from "../utils/streaming-helper.js";
 import { readFilesIntoContext } from "../utils/file-reader.js";
 import { modelFallbackEnabled, isBillingFailure, describeFailure, degradedBanner } from "../utils/fallback-policy.js";
+import { traceSpan, traceUsage, lastMessageText } from "../utils/trace-bus.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -187,7 +189,12 @@ function effortForModel(model: string, effort: string): string {
  * Call OpenAI API with model fallback support
  * GPT-5.x and GPT-6 use the /v1/responses endpoint
  */
-export async function callOpenAI(
+/** Traced entry point — one span per call in the trace view (pass-through when TACHIBOT_TRACE_UI is off). */
+export function callOpenAI(...args: Parameters<typeof callOpenAIImpl>): Promise<string> {
+  return traceSpan('model', `openai:${args[1] ?? OPENAI_MODELS.INSTANT}`, lastMessageText(args[0]), () => callOpenAIImpl(...args));
+}
+
+async function callOpenAIImpl(
   messages: Array<{ role: string; content: string }>,
   model: OpenAIModel = OPENAI_MODELS.INSTANT,  // Default to fast/cheap model
   temperature: number = 0.7,
@@ -305,11 +312,9 @@ export async function callOpenAI(
 
       console.error(`🔍 TRACE: Using ${isResponsesModel ? '/v1/responses' : '/v1/chat/completions'} endpoint for ${currentModel}`);
 
-      // High reasoning effort can take 2+ minutes; "max" is the slowest tier of all, so it
-      // gets the long timeout too — omitting it here would abort max-effort calls at 90s.
-      const timeoutMs = (reasoningEffort === 'high' || reasoningEffort === 'xhigh' || reasoningEffort === 'max')
-        ? 180000
-        : 90000;
+      // high 5 min · xhigh 10 min · max 15 min (see reasoningTimeoutMs) — a flat 180s
+      // aborted real xhigh runs and silently swapped in the fallback model.
+      const timeoutMs = reasoningTimeoutMs('openai', reasoningEffort);
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -347,6 +352,7 @@ export async function callOpenAI(
       }
 
       const rawData = await response.json();
+      traceUsage((rawData as { usage?: unknown })?.usage);
 
       // Parse response based on API type
       let rawContent: string | undefined;
@@ -564,7 +570,7 @@ ${FORMAT_INSTRUCTION}`
     // Effort is xhigh, not high: this is the dedicated deep-reasoning tool and Astra supports
     // low|medium|high|xhigh|max. "max" is deliberately NOT the default here — OpenAI
     // recommends reserving it for the hardest quality-first work and comparing it against
-    // xhigh first, and it costs latency on every call. Both land in the 180s timeout branch.
+    // xhigh first, and it costs latency on every call. xhigh gets a 10-minute timeout.
     const reportFn = reportProgress ?? (async () => {});
     return await withHeartbeat(
       () => callOpenAI(messages, args.model ?? OPENAI_MODELS.DEFAULT, 0.7, 8000, OPENAI_REASONING.XHIGH, false, skipValidation || false),
@@ -838,6 +844,7 @@ async function callOpenAIWithSearch(
     }
 
     const data = await response.json() as any;
+    traceUsage(data?.usage);
 
     // Extract text content from response
     let textContent = "";
