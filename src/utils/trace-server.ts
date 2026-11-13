@@ -210,6 +210,9 @@ export function initTraceUi(): void {
         } catch (err) {
           console.error(`🔭 Trace registry not written: ${err instanceof Error ? err.message : err}`);
         }
+        // Provider lock: a launched browser/terminal is a process the fetch guard cannot see.
+        // The URL is logged above; open it by hand.
+        if (process.env.TACHI_PROVIDER_LOCK?.trim()) return;
         const opener = pickTraceOpener({
           url: srv.url, pid: process.pid, nodePath: process.execPath, entryScript: process.argv[1],
           env: process.env, platform: process.platform,

@@ -19,7 +19,7 @@ import {
   GEMINI_MODELS,
 } from "../config/model-constants.js";
 import { validateToolInput, ValidationContext } from "../utils/input-validator.js";
-import { hasGrokApiKey } from "../utils/api-keys.js";
+import { hasGrokApiKey, hasOpenAIApiKey } from "../utils/api-keys.js";
 import { trackToolCall, estimateTokens, isTrackingEnabled } from "../utils/usage-tracker.js";
 import { jevDecideTool, JEV_DEFAULT_MODEL } from "../tools/jev-tool.js";
 import { checkStep, NON_STEP_TOOLS } from "./step-guard.js";
@@ -820,7 +820,7 @@ export function getAvailableTools(): string[] {
       "perplexity_code_search",
     );
   }
-  if (process.env.OPENAI_API_KEY) {
+  if (hasOpenAIApiKey()) {
     tools.push(
       "openai_brainstorm",
       "openai_reason",

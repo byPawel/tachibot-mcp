@@ -3,35 +3,106 @@
  * Single source of truth for all API key lookups (SRP)
  */
 
+type Env = Record<string, string | undefined>;
+
+// Provider lock (TACHI_PROVIDER_LOCK=azure, see provider-lock.ts): while it is set, every
+// provider without an Azure transport reports "no key", whatever is in the environment.
+// ANY non-empty value locks — a mistyped value is rejected at startup, and until then it
+// must fail closed rather than run unlocked.
+export const isProviderLocked = (env: Env = process.env): boolean =>
+  !!env.TACHI_PROVIDER_LOCK?.trim();
+
 // Grok/xAI - supports both XAI_API_KEY (new) and GROK_API_KEY (legacy)
 export const getGrokApiKey = (): string | undefined =>
   process.env.XAI_API_KEY || process.env.GROK_API_KEY;
 
 export const hasGrokApiKey = (): boolean =>
-  !!(process.env.XAI_API_KEY || process.env.GROK_API_KEY);
+  !isProviderLocked() && !!(process.env.XAI_API_KEY || process.env.GROK_API_KEY);
 
 // Other providers (single key each)
 export const getOpenAIApiKey = (): string | undefined => process.env.OPENAI_API_KEY;
-export const hasOpenAIApiKey = (): boolean => !!process.env.OPENAI_API_KEY;
+
+// Azure OpenAI / Azure AI Foundry — an alternative transport for the OpenAI tools.
+// Needs the endpoint plus ONE credential: an api key, or an Entra ID bearer token.
+export interface AzureOpenAIConfig {
+  /** Normalized base URL ending in `/v1`, e.g. `https://x.openai.azure.com/openai/v1`. */
+  baseUrl: string;
+  apiKey?: string;
+  adToken?: string;
+  apiVersion?: string;
+  /** Raw `model=deployment,model=deployment` list. */
+  deployments?: string;
+}
+
+/**
+ * Accepts what people paste from the Azure portal and reduces it to the v1 base URL:
+ * a bare resource host, a `/openai/v1` URL, or a legacy `/openai/deployments/<name>/...` URL
+ * (query string dropped). A base already ending in `/v1` (e.g. an APIM proxy) is kept.
+ * Returns undefined for anything that is not https — plain http only for a localhost mock.
+ */
+function normalizeAzureEndpoint(raw: string): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return undefined;
+  }
+  const isLocal = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && isLocal)) return undefined;
+
+  let path = url.pathname.replace(/\/+$/, "");
+  if (!path.endsWith("/v1")) {
+    const openaiAt = path.indexOf("/openai");
+    path = `${openaiAt >= 0 ? path.slice(0, openaiAt) : path}/openai/v1`;
+  }
+  return `${url.origin}${path}`;
+}
+
+/** True once AZURE_OPENAI_ENDPOINT is set — the opt-in to "OpenAI tools talk to Azure only". */
+export const isAzureOpenAIRequested = (env: Env = process.env): boolean =>
+  !!env.AZURE_OPENAI_ENDPOINT?.trim();
+
+/** The usable Azure config, or undefined when Azure is not requested OR is requested but broken. */
+export const getAzureOpenAIConfig = (env: Env = process.env): AzureOpenAIConfig | undefined => {
+  const endpoint = env.AZURE_OPENAI_ENDPOINT?.trim();
+  const apiKey = env.AZURE_OPENAI_API_KEY?.trim();
+  const adToken = env.AZURE_OPENAI_AD_TOKEN?.trim();
+  if (!endpoint || !(apiKey || adToken)) return undefined;
+  const baseUrl = normalizeAzureEndpoint(endpoint);
+  if (!baseUrl) return undefined;
+  return {
+    baseUrl,
+    apiKey: apiKey || undefined,
+    adToken: adToken || undefined,
+    apiVersion: env.AZURE_OPENAI_API_VERSION?.trim() || undefined,
+    deployments: env.AZURE_OPENAI_DEPLOYMENTS,
+  };
+};
+export const hasAzureOpenAI = (): boolean => !!getAzureOpenAIConfig();
+
+// "OpenAI available" = a direct key OR an Azure deployment (same tools, different transport).
+// Fail closed: once Azure is requested (or the lock is on), a leftover OPENAI_API_KEY never counts.
+export const hasOpenAIApiKey = (): boolean =>
+  isAzureOpenAIRequested() || isProviderLocked() ? hasAzureOpenAI() : !!process.env.OPENAI_API_KEY;
 
 export const getPerplexityApiKey = (): string | undefined => process.env.PERPLEXITY_API_KEY;
-export const hasPerplexityApiKey = (): boolean => !!process.env.PERPLEXITY_API_KEY;
+export const hasPerplexityApiKey = (): boolean => !isProviderLocked() && !!process.env.PERPLEXITY_API_KEY;
 
 // Gemini/Google - supports both GOOGLE_API_KEY (preferred) and GEMINI_API_KEY (fallback),
 // matching the precedence in src/tools/gemini-tools.ts
 export const getGeminiApiKey = (): string | undefined =>
   process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY;
 export const hasGeminiApiKey = (): boolean =>
-  !!(process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY);
+  !isProviderLocked() && !!(process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY);
 
 export const getOpenRouterApiKey = (): string | undefined => process.env.OPENROUTER_API_KEY;
-export const hasOpenRouterApiKey = (): boolean => !!process.env.OPENROUTER_API_KEY;
+export const hasOpenRouterApiKey = (): boolean => !isProviderLocked() && !!process.env.OPENROUTER_API_KEY;
 
 export const getQwenApiKey = (): string | undefined => process.env.QWEN_API_KEY;
-export const hasQwenApiKey = (): boolean => !!process.env.QWEN_API_KEY;
+export const hasQwenApiKey = (): boolean => !isProviderLocked() && !!process.env.QWEN_API_KEY;
 
 export const getDeepSeekApiKey = (): string | undefined => process.env.DEEPSEEK_API_KEY;
-export const hasDeepSeekApiKey = (): boolean => !!process.env.DEEPSEEK_API_KEY;
+export const hasDeepSeekApiKey = (): boolean => !isProviderLocked() && !!process.env.DEEPSEEK_API_KEY;
 
 // Local LLM (Ollama / LM Studio / llama.cpp / vLLM — any OpenAI-compatible endpoint)
 // No API key required; presence is implied by a running local server.

@@ -60,7 +60,7 @@ export const PROVIDER_GROUPS: ProviderGroup[] = [
   },
   {
     label: "OpenAI",
-    envHint: "OPENAI_API_KEY",
+    envHint: "OPENAI_API_KEY (or AZURE_OPENAI_ENDPOINT + AZURE_OPENAI_API_KEY)",
     available: hasOpenAIApiKey,
     tools: [
       "openai_reason",

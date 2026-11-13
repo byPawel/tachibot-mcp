@@ -91,6 +91,12 @@ export function setupGoldenEnv(): void {
   process.env.GOOGLE_API_KEY = "golden-test-google-key";
   process.env.OPENROUTER_API_KEY = "golden-test-openrouter-key";
 
+  // The golden contract is the UNLOCKED, non-Azure baseline: an ambient provider lock or
+  // Azure config would shrink or reroute the tool set.
+  for (const key of Object.keys(process.env)) {
+    if (key === "TACHI_PROVIDER_LOCK" || key.startsWith("AZURE_")) delete process.env[key];
+  }
+
   // Pin the tool-enable profile to "default" (all tools enabled).
   delete process.env.TACHIBOT_PROFILE;
   delete process.env.DISABLE_ALL_TOOLS;

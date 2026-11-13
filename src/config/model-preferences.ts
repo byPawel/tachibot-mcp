@@ -18,7 +18,7 @@ export interface ModelPreferences {
   modelOverrides?: Record<string, ModelConfig>;
 }
 
-import { hasGrokApiKey } from "../utils/api-keys.js";
+import { hasGrokApiKey, hasOpenAIApiKey } from "../utils/api-keys.js";
 
 export interface ModelConfig {
   enabled: boolean;
@@ -84,7 +84,7 @@ export class ModelPreferencesManager {
    */
   private loadModelOverrides(): void {
     // GPT-5 configuration (assumes OpenAI key)
-    if (process.env.OPENAI_API_KEY) {
+    if (hasOpenAIApiKey()) {
       this.preferences.modelOverrides!["gpt5"] = {
         enabled: process.env.DISABLE_GPT5 !== "true",
         priority: parseInt(process.env.GPT5_PRIORITY || "0"),
@@ -118,7 +118,7 @@ export class ModelPreferencesManager {
     }
 
     // GPT-5 reasoning configuration
-    if (process.env.OPENAI_API_KEY) {
+    if (hasOpenAIApiKey()) {
       this.preferences.modelOverrides!["gpt5_reason"] = {
         enabled: process.env.ENABLE_GPT5 === "true",
         priority: parseInt(process.env.GPT5_REASON_PRIORITY || "1"),
@@ -168,7 +168,7 @@ export class ModelPreferencesManager {
   private initializeModels(): void {
     // Check which APIs are available
     const hasGrok = hasGrokApiKey();
-    const hasOpenAI = !!process.env.OPENAI_API_KEY;
+    const hasOpenAI = hasOpenAIApiKey();
     const hasGemini = !!process.env.GOOGLE_API_KEY;
     const hasPerplexity = !!process.env.PERPLEXITY_API_KEY;
     const hasOpenRouter = !!process.env.OPENROUTER_API_KEY;
@@ -435,7 +435,7 @@ export class ModelPreferencesManager {
   getRecommendations(): string[] {
     const recommendations: string[] = [];
     const hasGrok = hasGrokApiKey();
-    const hasOpenAI = !!process.env.OPENAI_API_KEY;
+    const hasOpenAI = hasOpenAIApiKey();
 
     if (hasGrok && !this.preferences.enableExpensiveModels) {
       recommendations.push(

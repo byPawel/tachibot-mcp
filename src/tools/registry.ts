@@ -52,6 +52,7 @@ import {
   geminiAnalyzeCodeTool,
 } from "./gemini-tools.js";
 import { isOpenRouterAvailable } from "./openrouter-tools.js";
+import { isProviderLocked } from "../utils/api-keys.js";
 import { getAllAdvancedTools, areAdvancedModesAvailable } from "./advanced-modes.js";
 import { getTachiTools } from "./tachi-tool.js";
 import { getDoctorTools } from "./doctor-tool.js";
@@ -96,12 +97,17 @@ export async function getAllTools(
   // --- Synchronous provider blocks (mirrors server.ts top-level order) -------
 
   // 1) Perplexity (custom API). Guard identical to server.ts.
-  if (isPerplexityAvailable()) {
+  // Provider lock (TACHI_PROVIDER_LOCK): only the OpenAI block has an Azure transport, so the
+  // other provider blocks are skipped outright. Checked here rather than inside each
+  // is*Available(), because those read their key into a module-level const at import time.
+  const locked = isProviderLocked();
+
+  if (!locked && isPerplexityAvailable()) {
     tools.push(...(getAllPerplexityTools() as unknown as RegistryTool[]));
   }
 
   // 2) Grok (custom API).
-  if (isGrokAvailable()) {
+  if (!locked && isGrokAvailable()) {
     tools.push(...(getAllGrokTools() as unknown as RegistryTool[]));
     // debug_triage — ranked-hypothesis bug triage (Grok flagship) — gated on Grok.
     tools.push(debugTriageTool as unknown as RegistryTool);
@@ -124,7 +130,7 @@ export async function getAllTools(
   // 4) Gemini select tools + Jury (only when Gemini is available). The async
   //    import timing matches the original `await import(...)` inside
   //    initializeServer().
-  if (isGeminiAvailable()) {
+  if (!locked && isGeminiAvailable()) {
     const { geminiAnalyzeTextTool, geminiJudgeTool, geminiSearchTool } =
       await import("./gemini-tools.js");
     const geminiTools = [
@@ -152,7 +158,7 @@ export async function getAllTools(
 
   // 5) OpenRouter (Qwen/QwQ/Kimi/MiniMax/DeepSeek/GLM/StepFun) + planner
   //    tools — gated on OpenRouter.
-  if (isOpenRouterAvailable()) {
+  if (!locked && isOpenRouterAvailable()) {
     const {
       qwenCoderTool,
       qwenAlgoTool,

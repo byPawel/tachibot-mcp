@@ -11,5 +11,11 @@ if (process.argv[2] === "init") {
   const { runTraceCli } = await import("./cli/trace.js");
   await runTraceCli(process.argv.slice(3));
 } else {
+  // Provider lock: guard fetch BEFORE server-main's static imports run their side effects.
+  // (A lock set only in .env is picked up later, by initializeServer in server-main.)
+  if (process.env.TACHI_PROVIDER_LOCK?.trim()) {
+    const { installEgressGuard } = await import("./utils/provider-lock.js");
+    installEgressGuard();
+  }
   await import("./server-main.js");
 }

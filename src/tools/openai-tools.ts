@@ -20,15 +20,36 @@ import { withHeartbeat } from "../utils/streaming-helper.js";
 import { readFilesIntoContext } from "../utils/file-reader.js";
 import { modelFallbackEnabled, isBillingFailure, describeFailure, degradedBanner } from "../utils/fallback-policy.js";
 import { traceSpan, traceUsage, lastMessageText } from "../utils/trace-bus.js";
+import { getOpenAITransport } from "../utils/openai-transport.js";
+import { isAzureOpenAIRequested, isProviderLocked } from "../utils/api-keys.js";
+import { isWebSearchAllowed } from "../utils/provider-lock.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 config({ path: path.resolve(__dirname, '../../../.env') });
 
-// OpenAI API configuration
-const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
-const OPENAI_CHAT_URL = "https://api.openai.com/v1/chat/completions";
-const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
+// Endpoint + auth come from getOpenAITransport() (api.openai.com, or Azure OpenAI when
+// AZURE_OPENAI_ENDPOINT is set) — resolved per call, so env changes need no re-import.
+// A 200 can still be a policy stop: Responses → status "incomplete" with
+// incomplete_details.reason "content_filter"; Chat → finish_reason "content_filter"
+// (possibly with truncated text). Same rule as isTerminalFailure: do not retry elsewhere.
+function isFilteredResponse(data: any): boolean {
+  return data?.incomplete_details?.reason === 'content_filter'
+    || (Array.isArray(data?.choices) && data.choices.some((c: any) => c?.finish_reason === 'content_filter'));
+}
+
+function notConfiguredMessage(): string {
+  return isAzureOpenAIRequested() || isProviderLocked()
+    ? `[Azure OpenAI is not usable: AZURE_OPENAI_ENDPOINT is set but it is not a valid https URL, or AZURE_OPENAI_API_KEY / AZURE_OPENAI_AD_TOKEN is missing. Not falling back to api.openai.com.]`
+    : `[OpenAI not configured. Add OPENAI_API_KEY (or AZURE_OPENAI_ENDPOINT + AZURE_OPENAI_API_KEY) to .env file]`;
+}
+
+// Failures no other model/deployment should be asked to work around: bad credentials are
+// shared by the whole chain, and a content-filter verdict belongs to the deployment's policy —
+// retrying on a sibling deployment with a looser filter would launder the rejection.
+function isTerminalFailure(body: string, status: number): boolean {
+  return status === 401 || /content_filter|content_policy_violation|ResponsibleAIPolicyViolation/i.test(body);
+}
 
 // Zod schemas for API responses
 const ChatCompletionResponseSchema = z.object({
@@ -205,8 +226,10 @@ async function callOpenAIImpl(
 ): Promise<string> {
   console.error(`🔍 TRACE: callOpenAI called with model: ${model}`);
 
-  // Try OpenRouter gateway first if enabled
-  if (isGatewayEnabled()) {
+  const transport = getOpenAITransport();
+
+  // Try OpenRouter gateway first if enabled — never on Azure, where traffic must stay in the tenant
+  if (!isAzureOpenAIRequested() && isGatewayEnabled()) {
     const gatewayResult = await tryOpenRouterGateway(model, messages, {
       temperature,
       max_tokens: maxTokens
@@ -218,9 +241,9 @@ async function callOpenAIImpl(
     console.error(`🔍 TRACE: Gateway returned null, falling back to direct OpenAI API`);
   }
 
-  if (!OPENAI_API_KEY) {
+  if (!transport) {
     console.error(`🔍 TRACE: No API key found`);
-    return `[OpenAI API key not configured. Add OPENAI_API_KEY to .env file]`;
+    return notConfiguredMessage();
   }
 
   // Validate and sanitize message content (skip for internal workflow calls)
@@ -271,7 +294,9 @@ async function callOpenAIImpl(
     try {
       // GPT-5.x and GPT-6 use the Responses API, others use Chat Completions
       const isResponsesModel = usesResponsesAPI(currentModel);
-      const endpoint = isResponsesModel ? OPENAI_RESPONSES_URL : OPENAI_CHAT_URL;
+      const endpoint = isResponsesModel ? transport.responsesUrl : transport.chatUrl;
+      // Azure addresses a DEPLOYMENT name; API-shape rules above/below stay keyed on the model id
+      const wireModel = transport.resolveModel(currentModel);
 
       let requestBody: any;
 
@@ -294,7 +319,7 @@ async function callOpenAIImpl(
           : maxTokens;
 
         requestBody = {
-          model: currentModel,
+          model: wireModel,
           input: inputMessages,
           reasoning: { effort },
           max_output_tokens: reasoningBudget
@@ -302,7 +327,7 @@ async function callOpenAIImpl(
       } else {
         // Chat Completions format for older models
         requestBody = {
-          model: currentModel,
+          model: wireModel,
           messages: validatedMessages,
           max_completion_tokens: maxTokens,
           temperature: temperature,
@@ -321,7 +346,7 @@ async function callOpenAIImpl(
       const response = await fetch(endpoint, {
         method: "POST",
         headers: {
-          "Authorization": `Bearer ${OPENAI_API_KEY}`,
+          ...transport.headers,
           "Content-Type": "application/json"
         },
         body: JSON.stringify(requestBody),
@@ -339,7 +364,11 @@ async function callOpenAIImpl(
 
         // Out of credits / insufficient_quota: every fallback bills the same account — stop
         if (isBillingFailure(error, response.status)) {
-          return `[OpenAI request failed: ${describeFailure(error, response.status)} — ${currentModel} → ${response.status}: ${extractApiErrorMessage(error)}. Not trying other models (they bill the same account).]`;
+          return `[${transport.label} request failed: ${describeFailure(error, response.status)} — ${currentModel} → ${response.status}: ${extractApiErrorMessage(error)}. Not trying other models (they bill the same account).]`;
+        }
+
+        if (isTerminalFailure(error, response.status)) {
+          return `[${transport.label} request failed: ${currentModel} → ${response.status}: ${extractApiErrorMessage(error)}. Not trying other models.]`;
         }
 
         // Check if it's a model not found / not-yet-unlocked error
@@ -353,6 +382,10 @@ async function callOpenAIImpl(
 
       const rawData = await response.json();
       traceUsage((rawData as { usage?: unknown })?.usage);
+
+      if (isFilteredResponse(rawData)) {
+        return `[${transport.label} request failed: ${currentModel} stopped the response with its content filter. Not trying other models.]`;
+      }
 
       // Parse response based on API type
       let rawContent: string | undefined;
@@ -438,7 +471,11 @@ async function callOpenAIImpl(
   const attemptLog = attemptErrors.length
     ? attemptErrors.map((e) => `  - ${e}`).join('\n')
     : `  - ${lastError}`;
-  return `[OpenAI request failed. Requested "${model}"; tried ${modelsToTry.join(' → ')}.\n${attemptLog}]`;
+  // Azure 404s on a model id almost always mean "no deployment by that name" — say how to map one
+  const deploymentHint = transport.provider === 'azure' && attemptErrors.some((e) => /→ 404|DeploymentNotFound/.test(e))
+    ? `\nAzure addresses deployments, not model ids: map them with AZURE_OPENAI_DEPLOYMENTS="${model}=<your-deployment-name>".`
+    : '';
+  return `[${transport.label} request failed. Requested "${model}"; tried ${modelsToTry.join(' → ')}.\n${attemptLog}${deploymentHint}]`;
 }
 
 
@@ -781,8 +818,14 @@ async function callOpenAIWithSearch(
 ): Promise<string> {
   const { searchContextSize = "medium", userLocation, maxTokens = 6000 } = options;
 
-  if (!OPENAI_API_KEY) {
-    return `[OpenAI API key not configured. Add OPENAI_API_KEY to .env file]`;
+  // Checked here, not only at registration: workflows and auto-routing call this directly.
+  if (!isWebSearchAllowed()) {
+    return `[Web search is disabled under TACHI_PROVIDER_LOCK: Azure web search runs on Grounding with Bing, which sends the query outside the tenant's compliance boundary. Set AZURE_ALLOW_WEB_SEARCH=1 to allow it.]`;
+  }
+
+  const transport = getOpenAITransport();
+  if (!transport) {
+    return notConfiguredMessage();
   }
 
   const currentDate = new Date().toLocaleDateString("en-US", {
@@ -810,7 +853,7 @@ async function callOpenAIWithSearch(
     // Verified 2026-10-14: same "what did Google release Oct 13" query — terra answered with
     // a minor Ads update, 6.1-sol found Gemini 4 Argon. Effort stays at the API default
     // (medium) so multi-step queries still get agentic search.
-    model: OPENAI_MODELS.SOL,
+    model: transport.resolveModel(OPENAI_MODELS.SOL),
     input: [
       {
         role: "system",
@@ -828,10 +871,10 @@ async function callOpenAIWithSearch(
   console.error(`🔍 TRACE: callOpenAIWithSearch - query: ${query.substring(0, 50)}...`);
 
   try {
-    const response = await fetch(OPENAI_RESPONSES_URL, {
+    const response = await fetch(transport.responsesUrl, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${OPENAI_API_KEY}`,
+        ...transport.headers,
         "Content-Type": "application/json",
       },
       body: JSON.stringify(requestBody),
@@ -840,7 +883,7 @@ async function callOpenAIWithSearch(
     if (!response.ok) {
       const error = await response.text();
       console.error(`🔍 TRACE: OpenAI search failed - ${response.status}: ${error}`);
-      return `[OpenAI search error: ${response.statusText}]`;
+      return `[${transport.label} search error: ${response.status} ${response.statusText} — ${extractApiErrorMessage(error)}]`;
     }
 
     const data = await response.json() as any;
@@ -918,7 +961,7 @@ export const openaiSearchTool = defineModelTool({
  * Check if OpenAI is available
  */
 export function isOpenAIAvailable(): boolean {
-  return !!OPENAI_API_KEY;
+  return getOpenAITransport() !== null;
 }
 
 /**
@@ -934,6 +977,6 @@ export function getAllOpenAITools() {
     openAIBrainstormTool,  // GPT-5.2-thinking brainstorming (medium effort)
     openaiCodeReviewTool,  // GPT-5.2-thinking code review (medium effort)
     openaiExplainTool,     // GPT-5.2-thinking explanations (low effort)
-    openaiSearchTool       // GPT-5.2 web search (via web_search tool)
+    ...(isWebSearchAllowed() ? [openaiSearchTool] : [])  // web search — opt-in under the provider lock
   ];
 }

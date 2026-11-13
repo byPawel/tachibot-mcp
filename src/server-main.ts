@@ -67,6 +67,7 @@ import { initTraceUi } from "./utils/trace-server.js";
 import { truncateSmart } from "./utils/stream-distill.js";
 import { trackToolCall, inferModelFromTool, estimateTokens, isTrackingEnabled, getUsageSummary, getAllReposSummary, getStatsJson, resetStats } from "./utils/usage-tracker.js";
 import { checkForUpdates } from "./utils/update-checker.js";
+import { getProviderLock, validateProviderLock, installEgressGuard, allowedOrigin } from "./utils/provider-lock.js";
 // import { renderBigText, renderToolBadge } from "./utils/ink-renderer.js";  // Disabled - plain text only
 // import { WorkflowVisualizerLite } from "./visualizer-lite.js"; // Unused - removed
 import { collaborativeOrchestrator } from "./collaborative-orchestrator.js";
@@ -738,6 +739,19 @@ console.error(`✅ Available AI providers: ${availableProviders.join(', ')}`);
 
 // Async initialization function to handle dynamic imports and startup
 async function initializeServer() {
+  // Provider lock first, before any provider call: an invalid lock stops the server
+  // (never degrade to unlocked), a valid one confines fetch to the Azure resource.
+  try {
+    validateProviderLock();
+    if (getProviderLock()) {
+      installEgressGuard();
+      console.error(`🔒 TACHI_PROVIDER_LOCK=azure — outbound requests limited to ${allowedOrigin()} and loopback`);
+    }
+  } catch (error) {
+    console.error(`❌ ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  }
+
   try {
     // Register ALL provider tools via the central scan registry. getAllTools()
     // evaluates the SAME is*Available() guards, in the SAME order, with the SAME
@@ -799,7 +813,8 @@ async function initializeServer() {
     console.error(`Ready for orchestration!`);
 
     // Check for updates (non-blocking, fire and forget)
-    checkForUpdates().catch(() => {}); // Silent fail
+    // Skipped under the provider lock — it calls the npm registry.
+    if (!getProviderLock()) checkForUpdates().catch(() => {}); // Silent fail
 
     // Start the server with stdio transport
     console.error("🚀 Starting server with stdio transport...");
