@@ -227,7 +227,31 @@ MAX_PINGPONG_ROUNDS=24
 
 # Max reasoning rounds
 MAX_REASONING_ROUNDS=5
+
+# Request timeout for OpenAI/Grok reasoning calls, in ms. Overrides every tier.
+# Defaults: 90s, 300s at high effort, 600s at xhigh (and all Grok), 900s at max.
+TACHI_REASONING_TIMEOUT_MS=600000
 ```
+
+### Live Trace View
+
+Shows every tool call, model call and `nextThought` step as it happens, with inputs, outputs, timings, token counts and fallbacks. Off by default.
+
+```bash
+# Turn it on. The trace server starts on the first traced call.
+TACHIBOT_TRACE_UI=1
+
+# First port tried; the next 9 are tried if it is taken.
+TACHIBOT_TRACE_PORT=7717
+
+# Where the view opens: 0 (don't open), browser, or pane.
+# Default: a split pane in cmux, tmux, WezTerm, kitty or Herdr, otherwise a browser tab.
+TACHIBOT_TRACE_OPEN=browser
+```
+
+Run `tachibot trace` in any terminal for a text view of the running server (`--pid <pid>` picks one when several are running).
+
+The server binds to `127.0.0.1` only and the event stream needs a per-process token, because traces contain your prompts and model outputs. The browser page keeps the newest 300 top-level calls.
 
 ### Tool Overrides
 

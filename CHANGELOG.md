@@ -5,6 +5,21 @@ All notable changes to TachiBot MCP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Azure OpenAI transport (experimental).** Set `TACHI_OPENAI_TRANSPORT=azure` with `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_API_KEY` (or `AZURE_OPENAI_AD_TOKEN`), and the OpenAI tools call your Azure resource's v1 endpoint instead of api.openai.com. Every other provider works as before. `AZURE_OPENAI_DEPLOYMENTS="gpt-6-astra=corp-astra,..."` maps model ids to deployment names. Ambient `AZURE_OPENAI_*` variables alone never switch the transport. **Not yet verified against a live Azure resource** (tests use a mocked endpoint).
+- **Azure-only mode: `TACHI_PROVIDER_LOCK=azure`.** Only the Azure-backed OpenAI tools and the keyless tools register, whatever other keys are set. A `fetch` to any origin other than the Azure resource or loopback is refused before it is sent, and redirects are refused. `openai_search` needs `AZURE_ALLOW_WEB_SEARCH=1`, because Azure web search uses Bing grounding, which leaves the tenant's compliance boundary. The guard covers `fetch` only; it is not an OS-level firewall. Tools that need a Gemini judge (`jury`, `diff_review`, `plan_critique`) are not available in this mode yet. See [docs/API_KEYS.md](docs/API_KEYS.md).
+- **Azure fails closed.** Once Azure is selected, a missing endpoint or credential, a non-https endpoint or a mistyped value gives no transport at all, never a fall-through to api.openai.com on a leftover `OPENAI_API_KEY`. A mistyped lock value, or a lock without a usable Azure config, stops the server at startup.
+- **Live trace view.** `TACHIBOT_TRACE_UI=1` shows tool calls, model calls and `nextThought` steps as they happen, in a browser page or a terminal pane (`tachibot trace`). Local only (`127.0.0.1`, per-process token). See [docs/CONFIGURATION.md](docs/CONFIGURATION.md#live-trace-view).
+- **`TACHI_REASONING_TIMEOUT_MS`** overrides the request timeout for OpenAI and Grok reasoning calls.
+
+### Changed
+- **Reasoning calls get longer timeouts**, scaled by effort: 300s at high, 600s at xhigh and for Grok, 900s at max. The old flat 180s cut real `gpt-6-astra` xhigh runs short and fell back to a smaller model.
+- **The OpenAI fallback chain has an overall time budget** of twice one attempt's timeout, so a slow chain can't run for the sum of every model's timeout.
+- **A 401 or a content-filter stop ends the OpenAI fallback chain.** Another model is not asked to answer what a policy rejected.
+- **Larger output budgets for the Kimi and MiniMax tools** (8K–12K tokens, up from 3K–4.5K). Decompositions and long answers were being cut off mid-task.
+
 ## [2.35.1] - 2026-10-15
 
 ### Changed

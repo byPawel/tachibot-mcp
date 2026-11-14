@@ -96,10 +96,21 @@ export const TRACE_PAGE_HTML = `<!doctype html>
     box.append(children);
     container(ev.parentId).append(box);
     nodes.set(ev.id, { box, head, meta, children });
+    prune();
+  }
+  // A long session must not grow the page without limit: keep the newest top-level calls.
+  const MAX_TOP_LEVEL = 300;
+  function prune() {
+    if (root.children.length <= MAX_TOP_LEVEL) return;
+    while (root.children.length > MAX_TOP_LEVEL) root.firstElementChild.remove();
+    for (const [id, n] of nodes) if (!n.box.isConnected) nodes.delete(id);
   }
   function end(ev) {
     const n = nodes.get(ev.id);
-    if (!n) return add(Object.assign({}, ev, { type: 'span.start' })), end(ev);
+    if (!n) {
+      add(Object.assign({}, ev, { type: 'span.start' }));
+      return nodes.has(ev.id) ? end(ev) : undefined;
+    }
     n.meta.className = 'meta';
     n.meta.textContent = (ev.ms / 1000).toFixed(1) + 's · ' + new Date(ev.ts).toLocaleTimeString();
     if (ev.degradedTo) n.head.insertBefore(el('span', 'badge warn', 'fell back → ' + ev.degradedTo), n.meta);
