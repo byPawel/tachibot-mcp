@@ -4,7 +4,7 @@
 
 ### Multi-Model AI Orchestration Platform
 
-[![Version](https://img.shields.io/badge/version-2.34.0-blue.svg)](https://www.npmjs.com/package/tachibot-mcp)
+[![Version](https://img.shields.io/badge/version-2.36.0-blue.svg)](https://www.npmjs.com/package/tachibot-mcp)
 [![Tools](https://img.shields.io/badge/tools-67_active-brightgreen.svg)](#-tool-ecosystem-67-tools)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-green.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen.svg)](https://nodejs.org)
@@ -12,7 +12,7 @@
 
 **67 AI tools. 11 providers. One protocol.**
 
-Orchestrate Perplexity, Grok 4.6, GPT-6 Astra, Gemini, Qwen, Kimi K3, and MiniMax M3
+Orchestrate Perplexity, Grok 4.7, GPT-6 Astra, Gemini, Qwen, Kimi K3, and MiniMax M3
 from Claude Code, Claude Desktop, Cursor, or any MCP client.
 
 [Get Started](#-quick-start) &#183; [View Tools](#-tool-ecosystem-67-tools) &#183; [Documentation](https://tachibot.com/docs)
@@ -29,6 +29,14 @@ from Claude Code, Claude Desktop, Cursor, or any MCP client.
 ---
 
 ## What's New
+
+### v2.36.0
+- **Azure OpenAI (experimental).** Set `TACHI_OPENAI_TRANSPORT=azure` plus `AZURE_OPENAI_ENDPOINT` and a key, and the OpenAI tools call your Azure resource instead of api.openai.com. Every other provider works as before. `AZURE_OPENAI_DEPLOYMENTS` maps model ids to your deployment names. Not yet verified against a live Azure resource.
+- **Azure-only mode.** `TACHI_PROVIDER_LOCK=azure` registers only the Azure-backed OpenAI tools and the keyless tools, and refuses any `fetch` to another origin. Web search is off unless you set `AZURE_ALLOW_WEB_SEARCH=1`. `jury`, `diff_review` and `plan_critique` are not available in this mode yet. See the [API Keys Guide](docs/API_KEYS.md).
+- **Live trace view.** `TACHIBOT_TRACE_UI=1` shows tool calls, model calls and thinking steps as they happen, in a browser page or a terminal pane (`tachibot trace`). Local only. See [Configuration](docs/CONFIGURATION.md#live-trace-view).
+- **Longer timeouts for reasoning calls**, scaled by effort (up to 900s at max), so high-effort runs no longer fall back to a smaller model. Override with `TACHI_REASONING_TIMEOUT_MS`.
+- **Larger output budgets for the Kimi and MiniMax tools**, which were cutting long answers off.
+- Tool count unchanged at 67.
 
 ### v2.35.1
 - **The planner's code analysis runs on DeepSeek V4 Pro** instead of Qwen3-Coder-Next, the one small model in the council. That adds a sixth lab. Set `TACHI_PLANNER_TIER=standard` for the cheaper lineup.
