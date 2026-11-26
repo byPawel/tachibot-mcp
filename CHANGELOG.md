@@ -5,7 +5,7 @@ All notable changes to TachiBot MCP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.36.0] - 2026-11-14
+## [2.36.0] - 2026-11-26
 
 ### Added
 - **Azure OpenAI transport (experimental).** Set `TACHI_OPENAI_TRANSPORT=azure` with `AZURE_OPENAI_ENDPOINT` and `AZURE_OPENAI_API_KEY` (or `AZURE_OPENAI_AD_TOKEN`), and the OpenAI tools call your Azure resource's v1 endpoint instead of api.openai.com. Every other provider works as before. `AZURE_OPENAI_DEPLOYMENTS="gpt-6-astra=corp-astra,..."` maps model ids to deployment names. Ambient `AZURE_OPENAI_*` variables alone never switch the transport. **Not yet verified against a live Azure resource** (tests use a mocked endpoint).
