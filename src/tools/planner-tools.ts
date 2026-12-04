@@ -773,10 +773,10 @@ ${prior.debate_con ? "6. Unresolved tensions from the debate" : ""}
 8. Score the proposed approach /10
 ${DISTILL_SUFFIX}`,
       mode: "analytical",
-      // GPT-6.1 Sol: same xhigh effort as Astra at 1/5 the price ($2/$10 vs $10/$50)
+      // GPT-6 Sol tier: same xhigh effort as Astra at 1/4 the price ($2/$10 vs $8/$40)
       model: OPENAI_MODELS.SOL,
     }),
-    description: "Find holes and gaps (GPT-6.1 Sol)",
+    description: "Find holes and gaps (GPT-6 Sol tier)",
     dokoroType: "progress",
   },
 

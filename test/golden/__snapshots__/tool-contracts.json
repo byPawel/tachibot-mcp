@@ -1632,12 +1632,15 @@
           "type": "number"
         },
         "model": {
-          "description": "Model to use - gpt-6-astra (default, flagship), gpt-6.1-sol (mid tier), gpt-6-sol (previous mid tier), gpt-6-luna (fast/cheap), gpt-5.6-sol/terra/luna (previous generation)",
+          "description": "Model to use - gpt-6.2-astra (default, flagship), gpt-6.2-sol (mid tier), gpt-6.1-terra (fast, lower cost), gpt-6-luna (cheapest), gpt-6-astra / gpt-6.1-sol / gpt-6-sol and gpt-5.6-sol/terra/luna (previous generations)",
           "enum": [
+            "gpt-6.2-astra",
+            "gpt-6.2-sol",
+            "gpt-6.1-terra",
+            "gpt-6-luna",
             "gpt-6-astra",
             "gpt-6.1-sol",
             "gpt-6-sol",
-            "gpt-6-luna",
             "gpt-5.6-sol",
             "gpt-5.6-terra",
             "gpt-5.6-luna"
@@ -1653,7 +1656,7 @@
           "type": "number"
         },
         "reasoning_effort": {
-          "description": "Reasoning effort level - must be one of: none, low, medium, high, xhigh, max (gpt-6-astra runs none as low)",
+          "description": "Reasoning effort level - must be one of: none, low, medium, high, xhigh, max (GPT-6 models run none as low)",
           "enum": [
             "none",
             "low",
@@ -1789,12 +1792,15 @@
           "type": "string"
         },
         "model": {
-          "description": "Model to use - gpt-6-astra (default, flagship), gpt-6.1-sol (mid tier), gpt-6-sol (previous mid tier), gpt-6-luna (fast/cheap), gpt-5.6-sol/terra/luna (previous generation)",
+          "description": "Model to use - gpt-6.2-astra (default, flagship), gpt-6.2-sol (mid tier), gpt-6.1-terra (fast, lower cost), gpt-6-luna (cheapest), gpt-6-astra / gpt-6.1-sol / gpt-6-sol and gpt-5.6-sol/terra/luna (previous generations)",
           "enum": [
+            "gpt-6.2-astra",
+            "gpt-6.2-sol",
+            "gpt-6.1-terra",
+            "gpt-6-luna",
             "gpt-6-astra",
             "gpt-6.1-sol",
             "gpt-6-sol",
-            "gpt-6-luna",
             "gpt-5.6-sol",
             "gpt-5.6-terra",
             "gpt-5.6-luna"

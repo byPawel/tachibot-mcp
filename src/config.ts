@@ -194,7 +194,7 @@ export function getAvailableModels(config: FocusConfig): string[] {
     models.push('sonar-pro', 'sonar-reasoning-pro', 'sonar-deep-research');
   }
   if (config.apiKeys.grok) {
-    models.push('grok-4.3', 'grok-4.3-latest', 'grok-build-0.1');
+    models.push('grok-4.3', 'grok-4.3-latest');
   }
   if (config.apiKeys.openrouter) {
     models.push('qwen3-coder', 'qwq-32b', 'qwen3-32b');

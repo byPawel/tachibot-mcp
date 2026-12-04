@@ -198,7 +198,7 @@ grok_reason({
 
 ### openai_reason
 
-Mathematical reasoning with OpenAI's thinking tier (GPT-6 Astra by default, xhigh effort). Put your QUERY in the `query` parameter.
+Mathematical reasoning with OpenAI's thinking tier (GPT-6.2 Astra by default, xhigh effort). Put your QUERY in the `query` parameter.
 
 #### Parameters
 
@@ -208,7 +208,7 @@ Mathematical reasoning with OpenAI's thinking tier (GPT-6 Astra by default, xhig
 | `mode` | `string` | No | `"analytical"` | Reasoning mode (e.g. mathematical, scientific, logical, analytical) |
 | `context` | `string` | No | - | Additional context |
 | `files` | `string[]` | No | - | File paths to read as code context |
-| `model` | `string` | No | `gpt-6-astra` | Override: `gpt-6.1-sol`, `gpt-6-sol`, `gpt-6-luna`, `gpt-5.6-sol`/`terra`/`luna` (the planner's critique step pins `gpt-6.1-sol`) |
+| `model` | `string` | No | `gpt-6.2-astra` | Override: `gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-6-luna`, `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6-sol`, `gpt-5.6-sol`/`terra`/`luna` (the planner's critique step pins `gpt-6.2-sol`) |
 
 #### Example
 
@@ -1023,10 +1023,10 @@ Find alternative approaches: when stuck on a programming problem, reveals 3rd/4t
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | `problem` | `string` | ✅ Yes | - | The engineering problem or design tradeoff to brainstorm about |
-| `model` | `"gpt-6-astra" \| "gpt-5.6-sol" \| "gpt-5.6-terra" \| "gpt-5.6-luna"` | No | `"gpt-6-astra"` | Model variant |
+| `model` | `"gpt-6.2-astra" \| "gpt-6.2-sol" \| "gpt-6.1-terra" \| "gpt-6-luna" \| "gpt-6-astra" \| "gpt-6.1-sol" \| "gpt-6-sol" \| "gpt-5.6-sol" \| "gpt-5.6-terra" \| "gpt-5.6-luna"` | No | `"gpt-6.2-astra"` | Model variant |
 | `quantity` | `number` | No | `5` | Number of approaches to generate |
 | `constraints` | `string` | No | - | Technical constraints: language, framework, performance requirements, team size |
-| `reasoning_effort` | `"none" \| "low" \| "medium" \| "high" \| "xhigh" \| "max"` | No | `"medium"` | Reasoning effort level (`gpt-6-astra` runs `none` as `low`) |
+| `reasoning_effort` | `"none" \| "low" \| "medium" \| "high" \| "xhigh" \| "max"` | No | `"medium"` | Reasoning effort level (GPT-6 models run `none` as `low`) |
 | `max_tokens` | `number` | No | - | Maximum tokens for response |
 
 #### Example

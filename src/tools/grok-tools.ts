@@ -54,7 +54,7 @@ export enum GrokModel {
   // Grok 4.3 (Apr 30, 2026) - previous flagship, kept as FALLBACK
   GROK_4_3 = "grok-4.3",                                      // Fallback: 1M ctx, $1.25/$2.50, lowest verified hallucination
   GROK_4_3_LATEST = "grok-4.3-latest",                        // Rolling alias for newest snapshot
-  GROK_BUILD = "grok-build-0.1",                              // Coding specialist (May 29, 2026): 256k ctx
+  GROK_BUILD = "grok-build-0.1",                              // RETIRED by xAI Nov 19, 2026 (no longer served) — do NOT call
 
   // Grok 4.20 keys (Mar 2026) - DEPRECATED, retained for back-compat → now resolve to the current flagship
   GROK_4_20_REASONING = "grok-4.7",           // [deprecated] → grok-4.7

@@ -220,7 +220,7 @@ TACHI_OPENAI_TRANSPORT=azure
 AZURE_OPENAI_ENDPOINT=https://your-resource.openai.azure.com
 AZURE_OPENAI_API_KEY=...            # or AZURE_OPENAI_AD_TOKEN=<Entra ID bearer token>
 # Azure addresses deployments, not model ids. Map any deployment not named after its model:
-AZURE_OPENAI_DEPLOYMENTS=gpt-6-astra=corp-astra,gpt-6.1-sol=corp-sol
+AZURE_OPENAI_DEPLOYMENTS=gpt-6.2-astra=corp-astra,gpt-6.2-sol=corp-sol
 ```
 
 Unmapped models are sent under their own id. Not yet verified against a live Azure resource.

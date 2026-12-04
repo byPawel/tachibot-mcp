@@ -26,11 +26,11 @@ import {
  */
 const MODELS = {
   // Google Gemini
-  get GEMINI(): string { return GEMINI_MODELS.GEMINI_3_PRO; }, // gemini-4-argon unless TACHI_GEMINI_PRO_MODEL (read per call)
+  get GEMINI(): string { return GEMINI_MODELS.GEMINI_3_PRO; }, // gemini-4-carbon unless TACHI_GEMINI_PRO_MODEL (read per call)
 
   // OpenAI (GPT-6 Astra)
-  OPENAI: OPENAI_MODELS.THINKING,               // gpt-6-astra (default - most capable, agentic)
-  OPENAI_REASON: OPENAI_MODELS.THINKING,        // gpt-6-astra (deep reasoning)
+  OPENAI: OPENAI_MODELS.THINKING,               // gpt-6.2-astra (default - most capable, agentic)
+  OPENAI_REASON: OPENAI_MODELS.THINKING,        // gpt-6.2-astra (deep reasoning)
 
   // xAI Grok
   GROK: GROK_MODELS._4_3,                        // grok-4.3 (Apr 2026 flagship, 1M ctx, $1.25/$2.50)

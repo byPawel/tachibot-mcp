@@ -1,9 +1,9 @@
 /**
- * Gemini 4 Argon routing tests.
+ * Gemini 4 Pro-tier routing tests (Carbon default, deprecated Argon).
  *
- * Argon (GA Oct 13, 2026) is the Pro-tier default, switchable without a code
- * change via TACHI_GEMINI_PRO_MODEL. Its intro price doubles on Dec 1, 2026,
- * so rolling back to gemini-3.1-pro-preview must be a one-line env edit.
+ * Carbon (GA Nov 10, 2026) is the Pro-tier default since Dec 4, 2026, switchable
+ * without a code change via TACHI_GEMINI_PRO_MODEL. Argon (GA Oct 13, 2026) was
+ * deprecated Dec 1, 2026 and is served by Carbon from Dec 15; its id stays callable.
  *
  * MECHANISM assertions on the captured request URL/body, never on model output.
  */
@@ -62,12 +62,12 @@ afterEach(() => {
 });
 
 describe("Gemini Pro model switch", () => {
-  test("defaults to gemini-4-argon", () => {
+  test("defaults to gemini-4-carbon", () => {
     delete process.env.TACHI_GEMINI_PRO_MODEL;
-    expect(getGeminiProModel()).toBe("gemini-4-argon");
-    expect(GEMINI_MODELS.PRO).toBe("gemini-4-argon");
-    expect(GEMINI_MODELS.GEMINI_3_PRO).toBe("gemini-4-argon");
-    expect(CURRENT_MODELS.gemini.default).toBe("gemini-4-argon");
+    expect(getGeminiProModel()).toBe("gemini-4-carbon");
+    expect(GEMINI_MODELS.PRO).toBe("gemini-4-carbon");
+    expect(GEMINI_MODELS.GEMINI_3_PRO).toBe("gemini-4-carbon");
+    expect(CURRENT_MODELS.gemini.default).toBe("gemini-4-carbon");
   });
 
   test("TACHI_GEMINI_PRO_MODEL is read at call time, not import time", () => {
@@ -87,7 +87,50 @@ describe("Gemini Pro model switch", () => {
   });
 });
 
-describe("Gemini 4 Argon", () => {
+describe("Gemini 4 Carbon", () => {
+  test("is not clamped to Argon's 32K output ceiling", async () => {
+    mockFetch(() => ({ status: 200, json: okBody }));
+
+    await callGemini("hi", "gemini-4-carbon", undefined, 0.7, "llm-orchestration", 50000);
+
+    expect(calls[0].model).toBe("gemini-4-carbon");
+    expect(calls[0].body.generationConfig.maxOutputTokens).toBe(50000);
+  });
+
+  test.each(["gemini-4-carbon", "gemini-4-neon"])(
+    "%s falls back to gemini-3.1-pro-preview on a non-retryable failure",
+    async (requested) => {
+      mockFetch((model) =>
+        model === requested
+          ? { status: 404, json: { error: { code: 404, message: `models/${requested} is not found`, status: "NOT_FOUND" } } }
+          : { status: 200, json: okBody },
+      );
+
+      const result = await callGemini("hi", requested);
+
+      expect(calls.map((c) => c.model)).toEqual([requested, "gemini-3.1-pro-preview"]);
+      expect(result.startsWith(`[degraded: ${requested} unavailable`)).toBe(true);
+      expect(parseDegradedBanner(result)?.answeredBy).toBe("gemini-3.1-pro-preview");
+    },
+  );
+
+  test("runJudge reports 3.1 Pro when the default (Carbon) fell back", async () => {
+    delete process.env.TACHI_GEMINI_PRO_MODEL;
+    mockFetch((model) =>
+      model === "gemini-4-carbon"
+        ? { status: 403, json: { error: { code: 403, message: "permission denied", status: "PERMISSION_DENIED" } } }
+        : { status: 200, json: okBody },
+    );
+
+    const verdict = await runJudge("judge this", "you are a judge");
+
+    expect(calls[0].model).toBe("gemini-4-carbon");
+    expect(verdict.judge).toBe("gemini-3.1-pro-preview");
+    expect(verdict.degraded).toBe(true);
+  });
+});
+
+describe("Gemini 4 Argon (deprecated id)", () => {
   test("clamps maxOutputTokens to Argon's 32K ceiling", async () => {
     mockFetch(() => ({ status: 200, json: okBody }));
 
@@ -152,7 +195,7 @@ describe("Gemini 4 Argon", () => {
   });
 
   test("runJudge reports 3.1 Pro (not Argon, not Flash) when Argon fell back", async () => {
-    delete process.env.TACHI_GEMINI_PRO_MODEL;
+    process.env.TACHI_GEMINI_PRO_MODEL = "gemini-4-argon";
     mockFetch((model) =>
       model === "gemini-4-argon"
         ? { status: 403, json: { error: { code: 403, message: "permission denied", status: "PERMISSION_DENIED" } } }

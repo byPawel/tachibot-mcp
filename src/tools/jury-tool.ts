@@ -28,8 +28,8 @@ import { stripFormatting } from "../utils/format-stripper.js";
 import { withHeartbeat } from "../utils/streaming-helper.js";
 
 // GPT juror model. Was implicit (callOpenAI's cheap default, now gpt-6-luna)
-// since v2.14.7 — never a deliberate choice. Pinned to the GPT-6.1 sol mid
-// tier ($2/$10); TACHI_JURY_OPENAI_MODEL overrides (e.g. gpt-6-astra, gpt-6-luna).
+// since v2.14.7 — never a deliberate choice. Pinned to the GPT-6 sol mid
+// tier ($2/$10); TACHI_JURY_OPENAI_MODEL overrides (e.g. gpt-6.2-astra, gpt-6-luna).
 // Read at call time so .env (loaded after this module) is honoured.
 export function getJuryOpenAIModel(): string {
   return process.env.TACHI_JURY_OPENAI_MODEL?.trim() || OPENAI_MODELS.SOL;

@@ -15,15 +15,15 @@ export enum ModelTier {
   ULTRA_EFFICIENT = "gemini-3.8-flash", // $0.75/$3.75 workhorse (Sep 2, 2026)
   EFFICIENT = "gpt-6-luna", // $0.10/$0.50 (Sep 14, 2026)
 
-  // Tier 2: Balanced — gpt-5.6-terra is gpt-5.5-level at $2/$12
-  STANDARD = "gpt-5.6-terra",
+  // Tier 2: Balanced — gpt-6.1-terra at $1/$5 (Oct 26, 2026)
+  STANDARD = "gpt-6.1-terra",
   GPT5_MINI = "gpt-6-luna", // Legacy alias: the "mini" tier is now luna
 
   // Tier 3: Advanced
   WEB_SEARCH = "perplexity-sonar-pro", // With citations
 
   // Tier 4: Premium (opt-in only)
-  GPT5_FULL = "gpt-6.1-sol", // GPT-6.1 mid tier $2/$10; crank reasoning.effort for "pro"
+  GPT5_FULL = "gpt-6.2-sol", // GPT-6.2 mid tier $2/$10; crank reasoning.effort for "pro"
 }
 
 export interface QueryContext {
@@ -59,7 +59,10 @@ interface ModelCosts {
 // falls through to estimateCost()'s flat $0.001 default, so every routable tier above
 // MUST have an entry.
 const MODEL_COSTS: ModelCosts = {
-  // GPT-6 Astra (Sep 3, 2026) — current OpenAI default. Latency is an estimate, not measured.
+  // GPT-6.2 Astra (Nov 17, 2026) — current OpenAI default. Latencies are estimates, not measured.
+  "gpt-6.2-astra": { input: 0.008, output: 0.040, latency: 2400 },
+  "gpt-6.2-sol": { input: 0.002, output: 0.010, latency: 1500 },
+  "gpt-6.1-terra": { input: 0.001, output: 0.005, latency: 1300 },
   "gpt-6-astra": { input: 0.010, output: 0.050, latency: 2400 },
   "gpt-6.1-sol": { input: 0.002, output: 0.010, latency: 1500 },
   "gpt-6-sol": { input: 0.002, output: 0.010, latency: 1500 },
@@ -84,8 +87,11 @@ const MODEL_COSTS: ModelCosts = {
   "gemini-3.6-flash": { input: 0.0015, output: 0.0075, latency: 600 },       // Jul 21, 2026
   "gemini-3.5-flash-lite": { input: 0.0003, output: 0.0025, latency: 400 },  // Jul 21, 2026
   "gemini-3.5-flash": { input: 0.0015, output: 0.009, latency: 600 },        // May 19, 2026
-  "gemini-4-argon": { input: 0.002, output: 0.010, latency: 1400 },  // Judge/reasoning default (Oct 13, 2026); $4/$20 from Dec 1
-  "gemini-3.1-pro-preview": { input: 0.002, output: 0.012, latency: 1200 },  // Previous Pro default, Argon's fallback
+  "gemini-4-carbon": { input: 0.004, output: 0.020, latency: 1400 },  // Judge/reasoning default (Nov 10, 2026)
+  "gemini-4-neon": { input: 0.003, output: 0.015, latency: 1200 },    // Faster co-flagship (Nov 18, 2026)
+  "gemini-4-hydrogen": { input: 0.0015, output: 0.0075, latency: 800 }, // General-purpose tier (Nov 12, 2026)
+  "gemini-4-argon": { input: 0.004, output: 0.020, latency: 1400 },   // Deprecated Dec 1, 2026; served by Carbon from Dec 15
+  "gemini-3.1-pro-preview": { input: 0.002, output: 0.012, latency: 1200 },  // Older Pro default, the Gemini 4 fallback
   "gemini-3-flash-preview": { input: 0.0005, output: 0.003, latency: 500 },  // Legacy
 
   // Other models

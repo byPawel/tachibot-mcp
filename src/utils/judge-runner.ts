@@ -82,7 +82,9 @@ export async function runJudge(
     OPENAI_REASONING.HIGH,
   );
   if (!isProviderFailure(openai)) {
-    return { text: openai, judge: OPENAI_MODELS.SOL, degraded: true };
+    // callOpenAI prefixes the same banner when a sol fallback answered — credit that model.
+    const banner = parseDegradedBanner(openai);
+    return { text: openai, judge: banner ? banner.answeredBy : OPENAI_MODELS.SOL, degraded: true };
   }
 
   console.error(`💀 [Judge] All judges unavailable — caller must degrade`);

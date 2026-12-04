@@ -5,6 +5,25 @@ All notable changes to TachiBot MCP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.37.0] - 2026-12-04
+
+### Changed
+- **GPT-6.2 Astra is the OpenAI default.** `gpt-6.2-astra` (Nov 17, 2026; $8/$40) replaces `gpt-6-astra` ($10/$50) and falls back to it when a key has no 6.2 access.
+- **The mid tier moves to `gpt-6.2-sol`** (same $2/$10 as `gpt-6.1-sol`, which is now its fallback). It runs `openai_search`, `openai_explain`, the jury's GPT juror, the planner's critique step and the judge escalation.
+- **Code tasks move to `gpt-6.1-terra`** ($1/$5, half the price of `gpt-5.6-terra`, which is now its fallback).
+- **Gemini 4 Carbon is the reasoning and judge default.** Google deprecated `gemini-4-argon` on Dec 1, 2026 and serves it with `gemini-4-carbon` from Dec 15. Carbon costs $4/$20, the price Argon moved to on Dec 1. `TACHI_GEMINI_PRO_MODEL` still overrides the choice.
+- **`gemini-4-neon` and `gemini-4-hydrogen` are known models** with prices, and Neon shares Carbon's fallback to `gemini-3.1-pro-preview`. No tool uses them by default.
+- `openai_reason` and `openai_code_review` accept the three new ids in their `model` parameter.
+
+### Fixed
+- **Cost tracking priced `gemini-4-argon` at its expired intro rate** ($2/$10). It now uses $4/$20.
+- **Cost tracking had no price for `grok-4.7`, `grok-4.6` or `gemini-3.8-flash`.**
+- **`openai_search` had no model fallback.** A key without access to the current sol tier got an error instead of search. It now falls back through the same chain as the other OpenAI tools (`gpt-6.2-sol` → `gpt-6.1-sol` → `gpt-6-sol`) and says so in the answer. `TACHI_MODEL_FALLBACK=off` still disables it.
+- **The judge named the wrong model after a double fallback.** When Gemini was down and the OpenAI escalation itself fell back, the verdict was credited to the model that was asked, not the one that answered.
+
+### Removed
+- **`grok-build-0.1` is no longer offered.** xAI stopped serving it on Nov 19, 2026.
+
 ## [2.36.0] - 2026-11-26
 
 ### Added

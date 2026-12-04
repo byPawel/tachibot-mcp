@@ -121,13 +121,13 @@ async function callGeminiImpl(
     await sleep(delay);
   }
 
-  // Gemini 4 Argon (Oct 13, 2026 GA) -> the previous Pro default, on ANY failure: a key/region
-  // without Argon access gets a non-retryable 403/404 that the Flash stage below would skip.
+  // Gemini 4 Pro tier (Carbon, Neon, the deprecated Argon) -> gemini-3.1-pro-preview, on ANY failure:
+  // a key/region without access gets a non-retryable 403/404 that the Flash stage below would skip.
   // The result carries a [degraded: …] banner naming the model that ACTUALLY answered and
   // why (judge-runner reports it), and a double failure keeps BOTH errors. Skipped when
   // TACHI_MODEL_FALLBACK=off or the failure is billing (another model bills the same key).
   const mayFallBack = isProviderFailure(last) && modelFallbackEnabled() && !isBillingFailure(last);
-  if (mayFallBack && model === GEMINI_MODELS.GEMINI_4_ARGON) {
+  if (mayFallBack && GEMINI_4_PRO_TIER.has(model)) {
     console.error(`🔻 [Gemini] ${model} failed, falling back to ${GEMINI_MODELS.GEMINI_3_1_PRO}`);
     const fb = await callGemini(prompt, GEMINI_MODELS.GEMINI_3_1_PRO, systemPrompt, temperature, validationContext, maxTokens);
     if (isProviderFailure(fb)) {
@@ -153,6 +153,13 @@ async function callGeminiImpl(
 
 const firstLine = (s: string): string => s.trim().split("\n")[0].slice(0, 300);
 
+/** Gemini 4 reasoning models that fall back to gemini-3.1-pro-preview when they fail. */
+const GEMINI_4_PRO_TIER: ReadonlySet<string> = new Set([
+  GEMINI_MODELS.GEMINI_4_CARBON,
+  GEMINI_MODELS.GEMINI_4_NEON,
+  GEMINI_MODELS.GEMINI_4_ARGON,
+]);
+
 /** Parse callGemini's leading "[degraded: X unavailable, answered by Y]" banner. */
 export function parseDegradedBanner(text: string): { answeredBy: string; body: string } | null {
   const m = /^\[degraded: [^\]]*answered by ([^\]\s]+)\]\n\n/.exec(text);
@@ -167,7 +174,7 @@ async function callGeminiAttempt(
   validationContext: ValidationContext = 'llm-orchestration',
   maxTokens: number = 18000
 ): Promise<string> {
-  // Argon caps output at 32K (3.x Pro/Flash: 65K) — clamp rather than 400
+  // Argon caps output at 32K (Carbon/Neon and 3.x Pro/Flash: 65K) — clamp rather than 400
   if (model === GEMINI_MODELS.GEMINI_4_ARGON) maxTokens = Math.min(maxTokens, 32768);
   // Try OpenRouter gateway first if enabled
   if (isGatewayEnabled()) {

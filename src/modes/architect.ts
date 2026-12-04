@@ -225,7 +225,7 @@ export class Architect {
   }
 
   private selectGeminiModel(options: ArchitectOptions): string {
-    // Active Pro model (gemini-4-argon unless TACHI_GEMINI_PRO_MODEL overrides it)
+    // Active Pro model (gemini-4-carbon unless TACHI_GEMINI_PRO_MODEL overrides it)
     return getGeminiProModel();
   }
 

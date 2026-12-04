@@ -7,7 +7,12 @@
 // =============================================================================
 // OPENAI MODELS (provider-based naming)
 // =============================================================================
-// GPT-6 Astra released Sep 3, 2026 - CURRENT DEFAULT. `gpt-6-astra`: $10/$50 (cached $1),
+// GPT-6.2 Astra + Sol released Nov 17, 2026 - CURRENT DEFAULT + mid tier. `gpt-6.2-astra`: $8/$40
+//   (cached $0.40) — 20% below gpt-6-astra; `gpt-6.2-sol`: $2/$10 (same as 6.1-sol). GPT-6.1 Terra
+//   (Oct 26, 2026): `gpt-6.1-terra` $1/$5 — half of gpt-5.6-terra. All three verified live Dec 4, 2026
+//   through callOpenAI (Responses API, effort low and max on Astra, no temperature). Same param
+//   rules as gpt-6-astra below. Each falls back to its predecessor.
+// GPT-6 Astra released Sep 3, 2026 - previous default. `gpt-6-astra`: $10/$50 (cached $1),
 //   1.05M ctx, 128K out. Verified live Sep 14, 2026 against /v1/models and /v1/responses:
 //   reasoning.effort accepts ONLY low|medium|high|xhigh|max ("none"/"minimal" are a 400, so
 //   callOpenAI maps them to "low"), and temperature must stay at the default — sending 0.7 is
@@ -21,34 +26,40 @@
 // "Pro" is not an API model: flagship + reasoning.effort (the $30/$180 gpt-5.5-pro tier is gone).
 // GPT-5.5 (Apr 23, 2026) kept as fallback. OpenRouter uses prefix: openai/gpt-6-astra etc.
 export const OPENAI_MODELS = {
-  // GPT-6 Astra (Sep 3, 2026 - CURRENT)
-  DEFAULT: "gpt-6-astra",           // Flagship: computer use, coding, science. $10/$50 (2x sol input)
-  ASTRA: "gpt-6-astra",             // Explicit alias
+  // GPT-6.2 Astra (Nov 17, 2026 - CURRENT)
+  DEFAULT: "gpt-6.2-astra",         // Flagship: $8/$40 (cached $0.40), 1.05M ctx / 128K out
+  ASTRA: "gpt-6.2-astra",           // Explicit alias
+  ASTRA_6_0: "gpt-6-astra",         // Previous flagship (Sep 3, 2026): $10/$50 — 6.2-astra's first fallback
 
-  // GPT-6 mid/budget tiers (Sep 2026). No gpt-6-terra exists — TERRA stays on 5.6.
-  SOL: "gpt-6.1-sol",               // GPT-6.1 mid tier (Sep 29, 2026 DevDay): $2/$10, replaced gpt-6-sol. Astra's first fallback
-  SOL_6_0: "gpt-6-sol",             // Previous mid tier (Sep 14, 2026): $2/$10 — 6.1-sol's fallback
-  TERRA: "gpt-5.6-terra",           // Balanced: gpt-5.5-level at $2/$12 (Jul 30, 2026 cut: -20%)
+  // GPT-6 mid/budget tiers. No gpt-6-terra exists — the terra line went 5.6 -> 6.1.
+  SOL: "gpt-6.2-sol",               // GPT-6.2 mid tier (Nov 17, 2026): $2/$10, replaced gpt-6.1-sol
+  SOL_6_1: "gpt-6.1-sol",           // Previous mid tier (Sep 29, 2026): $2/$10 — 6.2-sol's fallback
+  SOL_6_0: "gpt-6-sol",             // Older mid tier (Sep 14, 2026): $2/$10 — 6.1-sol's fallback
+  TERRA: "gpt-6.1-terra",           // Fast lower-cost tier (Oct 26, 2026): $1/$5 — powers `code`
+  TERRA_5_6: "gpt-5.6-terra",       // Previous terra: $2/$12 — 6.1-terra's fallback and the chain's last resort
   LUNA: "gpt-6-luna",               // GPT-6 budget tier (Sep 14, 2026): $0.10/$0.50 (was gpt-5.6-luna $0.20/$1.20).
                                     // Now ~9x cheaper than terra, not 2.5x — worth routing to it
                                     // far more aggressively. (Weak long-context recall: avoid huge inputs.)
   MINI: "gpt-6-luna",             // "mini" tier successor (was gpt-5.4-mini)
-  PRO: "gpt-6-astra",               // No pro API model — Astra + reasoning.effort xhigh/max (was gpt-5.5-pro $30/$180)
+  PRO: "gpt-6.2-astra",             // No pro API model — Astra + reasoning.effort xhigh/max (was gpt-5.5-pro $30/$180)
 
   // GPT-5.5 (Apr 2026) - fallback
   FALLBACK_5_5: "gpt-5.5",
 
   // Aliases for backward compatibility
-  THINKING: "gpt-6-astra",          // "Thinking" = flagship with high reasoning effort
-  FULL: "gpt-6-astra",              // Map old FULL to DEFAULT
-  CODEX: "gpt-5.6-terra",           // Coding workhorse tier
+  THINKING: "gpt-6.2-astra",        // "Thinking" = flagship with high reasoning effort
+  FULL: "gpt-6.2-astra",            // Map old FULL to DEFAULT
+  CODEX: "gpt-6.1-terra",           // Coding workhorse tier
   CODEX_MINI: "gpt-6-luna",       // Cheapest tier
-  CODEX_MAX: "gpt-6-astra",         // Map old codex-max to flagship (use high effort)
+  CODEX_MAX: "gpt-6.2-astra",       // Map old codex-max to flagship (use high effort)
   INSTANT: "gpt-6-luna",          // Fast tier
 } as const;
 
 // OpenRouter model ID mapping (add prefix when using OpenRouter gateway)
 export const OPENROUTER_PREFIX_MAP: Record<string, string> = {
+  "gpt-6.2-astra": "openai/",
+  "gpt-6.2-sol": "openai/",
+  "gpt-6.1-terra": "openai/",
   "gpt-6-astra": "openai/",
   "gpt-6.1-sol": "openai/",
   "gpt-6-sol": "openai/",
@@ -80,30 +91,38 @@ export const OPENAI_REASONING = {
 // =============================================================================
 // GEMINI MODELS (Google)
 // =============================================================================
-// Gemini 4 Argon GA'd Oct 13, 2026 — the new PRO/reasoning/judge default (verified live 2026-10-14:
-// chat + google_search grounding). $2/$10 intro through Nov 30, 2026, then $4/$20 (thinking tokens bill
-// as output). 1M ctx in, but only 32K out (3.x Pro/Flash allow 65K) — no current caller asks for >18K.
-// Swap back without a code change: TACHI_GEMINI_PRO_MODEL=gemini-3.1-pro-preview (read lazily, so the
+// Gemini 4 Carbon GA'd Nov 10, 2026 — the PRO/reasoning/judge default since Dec 4, 2026 (verified live
+// that day through callGemini). $4/$20, cached $0.20 (intro $2/$10 ended Nov 30). 1M ctx, 65K out.
+// Siblings: gemini-4-neon (Nov 18, $3/$15, the faster co-flagship) and gemini-4-hydrogen (Nov 12,
+// $1.50/$7.50, Google's general-purpose default and the migration target from 3.8 Flash).
+// Gemini 4 Argon (GA Oct 13, 2026) was the default until then. Google deprecated it Dec 1, 2026:
+// from Dec 15, 2026 API requests for gemini-4-argon are served by gemini-4-carbon at Carbon rates.
+// $4/$20 since Dec 1; 1M ctx in, 32K out.
+// Swap the Pro model without a code change: TACHI_GEMINI_PRO_MODEL=gemini-3.1-pro-preview (read lazily, so the
 // value from .env is honored even though this module loads before dotenv runs).
-// Gemini 3.7 Flash GA'd Aug 13, 2026 — the new workhorse/FLASH/search tier, 1M ctx,
-// $0.75/$3.75 intro pricing through Dec 31, 2026 (then $1.50/$7.50). 3.6 Flash
+// Gemini 3.8 Flash (Sep 2, 2026) is the FLASH/search tier: $0.75/$3.75 through Dec 31, 2026, then
+// $1.50/$7.50 from Jan 1, 2027 — the same price as gemini-4-hydrogen, so re-evaluate FLASH then.
+// Gemini 3.7 Flash GA'd Aug 13, 2026; Google now serves requests for it with 3.8 Flash. 3.6 Flash
 // (Jul 21, 2026, $1.50/$7.50) stays live as the fallback. Gemini 3.5 Flash-Lite
 // shipped the same day ($0.30/$2.50) and replaces 3.1-flash-lite as the cheap tier.
 // Gemini 3.5 Pro STILL has not shipped (missed its June window; "testing with partners",
 // Gemini 4 pre-training underway — reverified via ai.google.dev Aug 29, 2026), so the
-// reasoning default stayed on gemini-3.1-pro-preview until Argon (it is Argon's fallback now).
-export const GEMINI_PRO_DEFAULT = "gemini-4-argon";
-/** Active Gemini Pro-tier model: TACHI_GEMINI_PRO_MODEL override, else Gemini 4 Argon. */
+// reasoning default stayed on gemini-3.1-pro-preview until Argon (it is the Gemini 4 fallback now).
+export const GEMINI_PRO_DEFAULT = "gemini-4-carbon";
+/** Active Gemini Pro-tier model: TACHI_GEMINI_PRO_MODEL override, else Gemini 4 Carbon. */
 export function getGeminiProModel(): string {
   return process.env.TACHI_GEMINI_PRO_MODEL?.trim() || GEMINI_PRO_DEFAULT;
 }
 export const GEMINI_MODELS = {
   // Pro tier — getters so the env override is read at call time, not at import time
   get GEMINI_3_PRO(): string { return getGeminiProModel(); }, // Legacy key name: "the default Pro model"
-  GEMINI_4_ARGON: "gemini-4-argon",            // Oct 13, 2026 GA: frontier reasoning, 1M in / 32K out, $2/$10 → $4/$20 Dec 1
-  GEMINI_3_1_PRO: "gemini-3.1-pro-preview",   // Previous Pro default (Mar 2026), 65K out — Argon's fallback
+  GEMINI_4_CARBON: "gemini-4-carbon",          // Nov 10, 2026 GA - CURRENT Pro default: flagship reasoning, 1M ctx / 65K out, $4/$20
+  GEMINI_4_NEON: "gemini-4-neon",              // Nov 18, 2026 GA: faster co-flagship, 1M ctx / 65K out, $3/$15
+  GEMINI_4_HYDROGEN: "gemini-4-hydrogen",      // Nov 12, 2026 GA: general-purpose tier, 1M ctx / 65K out, $1.50/$7.50
+  GEMINI_4_ARGON: "gemini-4-argon",            // DEPRECATED Dec 1, 2026 (served by Carbon from Dec 15): 1M in / 32K out, $4/$20
+  GEMINI_3_1_PRO: "gemini-3.1-pro-preview",   // Older Pro default (Mar 2026), 65K out — the Gemini 4 fallback
   GEMINI_3_8_FLASH: "gemini-3.8-flash",        // Sep 2, 2026 - CURRENT flash/search tier, 1M ctx, $0.75/$3.75 (verified 2026-09-29)
-  GEMINI_3_7_FLASH: "gemini-3.7-flash",        // GA Aug 13, 2026 - previous flash tier (fallback), $0.75/$3.75 intro
+  GEMINI_3_7_FLASH: "gemini-3.7-flash",        // GA Aug 13, 2026 - previous flash tier; Google serves it with 3.8 Flash now
   GEMINI_3_6_FLASH: "gemini-3.6-flash",        // GA Jul 21, 2026 - previous flash tier (fallback), $1.50/$7.50
   GEMINI_3_5_FLASH: "gemini-3.5-flash",        // GA May 19, 2026 - previous flash tier (fallback)
   GEMINI_3_FLASH: "gemini-3-flash-preview",    // Legacy fast frontier (kept for model-router)
@@ -148,7 +167,7 @@ export const GROK_MODELS = {
   // 1M context, $1.25/$2.50, lowest verified hallucination rate.
   _4_3: "grok-4.3",                                      // Fallback: 1M ctx, $1.25/$2.50, reasoning.effort low|high
   _4_3_LATEST: "grok-4.3-latest",                        // Rolling alias for newest 4.3 snapshot
-  _BUILD: "grok-build-0.1",                              // Coding specialist (May 29, 2026): 256k ctx, fast agentic coding
+  _BUILD: "grok-build-0.1",                              // [RETIRED Nov 19, 2026 — no longer served] key kept for back-compat, do NOT call
 
   // Grok 4.20 models (Mar 10, 2026) - LEGACY keys. Deprecated keys now resolve to the current flagship (4.5).
   _4_20_REASONING: "grok-4.7",                           // [deprecated key] → grok-4.7 (was grok-4.20-0309-reasoning)
@@ -276,6 +295,9 @@ export const DEFAULT_WORKFLOW_SETTINGS = {
 // When new models release, update ONLY this section!
 // All tools automatically use the new models.
 // ============================================================================
+// UPDATED Dec 4, 2026: OpenAI default gpt-6-astra -> gpt-6.2-astra, SOL gpt-6.1-sol -> gpt-6.2-sol (Nov 17),
+//   TERRA gpt-5.6-terra -> gpt-6.1-terra (Oct 26); Gemini Pro gemini-4-argon -> gemini-4-carbon (Argon
+//   deprecated Dec 1, served by Carbon from Dec 15); grok-build-0.1 retired by xAI Nov 19. Grok 4.7 unchanged.
 // UPDATED Oct 14, 2026: Gemini Pro 3.1-pro-preview -> gemini-4-argon (Oct 13 GA; env-switchable);
 //   OpenAI SOL gpt-6-sol -> gpt-6.1-sol (Sep 29); openai_search terra -> 6.1-sol; grok_search 4.6 -> 4.7;
 //   StepFun 3.7-flash -> step-5-preview (Oct 8); ERNIE removed (Baidu left OpenRouter Oct 8).
@@ -288,15 +310,15 @@ export const DEFAULT_WORKFLOW_SETTINGS = {
 //   StepFun 3.7, ERNIE 4.5 VL, Qwen Coder-Next, Perplexity Sonar.
 export const CURRENT_MODELS = {
   openai: {
-    default: OPENAI_MODELS.DEFAULT,       // gpt-6-astra - flagship (Sep 3, 2026), $10/$50
+    default: OPENAI_MODELS.DEFAULT,       // gpt-6.2-astra - flagship (Nov 17, 2026), $8/$40
     reason: OPENAI_MODELS.DEFAULT,        // Deep reasoning (astra + effort=xhigh)
     brainstorm: OPENAI_MODELS.DEFAULT,    // Creative ideation (astra + effort=medium)
-    code: OPENAI_MODELS.TERRA,            // Code tasks (gpt-5.6-terra - 5.5-level at $2/$12)
-    explain: OPENAI_MODELS.SOL,           // openai_explain pins gpt-6.1-sol at low effort ($2/$10)
-    search: OPENAI_MODELS.SOL,            // Web search: $10/1k call fee is flat across tiers; gpt-6.1-sol
-                                          // ($2/$10) beat terra on a fresh-news query (2026-10-14).
-    // Premium: the 5.5-pro tier ($30/$180) is gone — astra + effort=max replaces it at $10/$50
-    premium: OPENAI_MODELS.PRO,           // Expert mode (gpt-6-astra + reasoning.effort=max)
+    code: OPENAI_MODELS.TERRA,            // Code tasks (gpt-6.1-terra, $1/$5)
+    explain: OPENAI_MODELS.SOL,           // openai_explain pins gpt-6.2-sol at low effort ($2/$10)
+    search: OPENAI_MODELS.SOL,            // Web search: $10/1k call fee is flat across tiers; the sol tier
+                                          // ($2/$10) beat 5.6-terra on a fresh-news query (2026-10-14, on 6.1-sol).
+    // Premium: the 5.5-pro tier ($30/$180) is gone — astra + effort=max replaces it at $8/$40
+    premium: OPENAI_MODELS.PRO,           // Expert mode (gpt-6.2-astra + reasoning.effort=max)
   },
   grok: {
     reason: GROK_MODELS._4_7,            // grok-4.7 (Sep 21, 2026 flagship, reasoning effort)
@@ -312,7 +334,7 @@ export const CURRENT_MODELS = {
     architect: GROK_MODELS._4_7,         // grok-4.7 with high reasoning.effort (agentic swarm behaviour)
   },
   gemini: {
-    get default(): string { return GEMINI_MODELS.GEMINI_3_PRO; }, // gemini-4-argon unless TACHI_GEMINI_PRO_MODEL
+    get default(): string { return GEMINI_MODELS.GEMINI_3_PRO; }, // gemini-4-carbon unless TACHI_GEMINI_PRO_MODEL
   },
   perplexity: {
     search: PERPLEXITY_MODELS.SONAR,           // $1/$1 per M (cheapest)
@@ -487,6 +509,9 @@ export const DEFAULT_WORKFLOW_TOOL = "openai_brainstorm";
 // Used in tool outputs, usage stats, logs - keeps display consistent
 export const MODEL_DISPLAY_NAMES: Record<string, string> = {
   // OpenAI
+  "gpt-6.2-astra": "gpt-6.2-astra",
+  "gpt-6.2-sol": "gpt-6.2-sol",
+  "gpt-6.1-terra": "gpt-6.1-terra",
   "gpt-6-astra": "gpt-6-astra",
   "gpt-6.1-sol": "gpt-6.1-sol",
   "gpt-6-sol": "gpt-6-sol",
@@ -502,8 +527,12 @@ export const MODEL_DISPLAY_NAMES: Record<string, string> = {
   "gpt-5.4-pro": "gpt-5.4-pro",
 
   // Gemini
+  "gemini-4-carbon": "gemini-4-carbon",
+  "gemini-4-neon": "gemini-4-neon",
+  "gemini-4-hydrogen": "gemini-4-hydrogen",
   "gemini-4-argon": "gemini-4-argon",
   "gemini-3.1-pro-preview": "gemini-3.1-pro",
+  "gemini-3.8-flash": "gemini-3.8-flash",
   "gemini-3.7-flash": "gemini-3.7-flash",
   "gemini-3.6-flash": "gemini-3.6-flash",
   "gemini-3.5-flash-lite": "gemini-3.5-flash-lite",
@@ -512,6 +541,8 @@ export const MODEL_DISPLAY_NAMES: Record<string, string> = {
   "gemini-3.1-flash-lite": "gemini-3.1-flash-lite",
 
   // Grok (xAI)
+  "grok-4.7": "grok-4.7",
+  "grok-4.6": "grok-4.6",
   "grok-4.5": "grok-4.5",
   "grok-4.3": "grok-4.3",
   "grok-4.3-latest": "grok-4.3",
@@ -565,8 +596,11 @@ export function getModelDisplayName(modelId: string): string {
 // Model pricing per 1K tokens (input/output average) for cost tracking
 export const MODEL_PRICING: Record<string, number> = {
   // OpenAI
-  "gpt-6-astra": 0.030,         // ($10 + $50) / 2 / 1000 (Sep 3, 2026 - current default)
-  "gpt-6.1-sol": 0.006,         // ($2 + $10) / 2 / 1000 (Sep 29, 2026 - SOL tier)
+  "gpt-6.2-astra": 0.024,       // ($8 + $40) / 2 / 1000 (Nov 17, 2026 - current default)
+  "gpt-6.2-sol": 0.006,         // ($2 + $10) / 2 / 1000 (Nov 17, 2026 - SOL tier)
+  "gpt-6.1-terra": 0.003,       // ($1 + $5) / 2 / 1000 (Oct 26, 2026 - TERRA tier)
+  "gpt-6-astra": 0.030,         // ($10 + $50) / 2 / 1000 (Sep 3, 2026 - fallback)
+  "gpt-6.1-sol": 0.006,         // ($2 + $10) / 2 / 1000 (Sep 29, 2026 - fallback)
   "gpt-6-sol": 0.006,           // ($2 + $10) / 2 / 1000 (Sep 14, 2026 - fallback)
   "gpt-6-luna": 0.0003,         // ($0.10 + $0.50) / 2 / 1000 (Sep 14, 2026 - LUNA/MINI tier)
   "gpt-5.6-sol": 0.0175,        // ($5 + $30) / 2 / 1000 (unchanged in the Jul 30 cut)
@@ -579,7 +613,11 @@ export const MODEL_PRICING: Record<string, number> = {
   "gpt-5.4-pro": 0.105,         // ($30 + $180) / 2 / 1000 (Mar 2026)
 
   // Gemini
-  "gemini-4-argon": 0.006,        // ($2 + $10) / 2 / 1000 intro through Nov 30, 2026 — $4/$20 (0.012) from Dec 1
+  "gemini-4-carbon": 0.012,       // ($4 + $20) / 2 / 1000 (Nov 10, 2026 - current Pro default)
+  "gemini-4-neon": 0.009,         // ($3 + $15) / 2 / 1000 (Nov 18, 2026)
+  "gemini-4-hydrogen": 0.0045,    // ($1.50 + $7.50) / 2 / 1000 (Nov 12, 2026)
+  "gemini-4-argon": 0.012,        // ($4 + $20) / 2 / 1000 since Dec 1, 2026 (deprecated; Carbon serves it from Dec 15)
+  "gemini-3.8-flash": 0.00225,           // ($0.75 + $3.75) / 2 / 1000 through Dec 31, 2026 — $1.50/$7.50 (0.0045) from Jan 1, 2027
   "gemini-3.1-pro-preview": 0.007, // ($2 + $12) / 2 / 1000
   "gemini-3.7-flash": 0.00225,           // ($0.75 + $3.75) / 2 / 1000 intro through Dec 31, 2026 (then $1.50/$7.50)
   "gemini-3.6-flash": 0.0045,            // ($1.50 + $7.50) / 2 / 1000 (GA Jul 21, 2026 - fallback)
@@ -589,10 +627,12 @@ export const MODEL_PRICING: Record<string, number> = {
   "gemini-3.1-flash-lite": 0.001,       // Cheapest/fastest in 3.1 series (Mar 2026)
 
   // Grok
-  "grok-4.5": 0.004,                        // ($2 + $6) / 2 / 1000 (Jul 8, 2026 flagship)
+  "grok-4.7": 0.004,                        // ($2 + $6) / 2 / 1000 (Sep 21, 2026 flagship)
+  "grok-4.6": 0.004,                        // ($2 + $6) / 2 / 1000 (Aug 2026)
+  "grok-4.5": 0.004,                        // ($2 + $6) / 2 / 1000 (Jul 8, 2026)
   "grok-4.3": 0.001875,                     // ($1.25 + $2.50) / 2 / 1000 (Apr 30, 2026 - fallback)
   "grok-4.3-latest": 0.001875,
-  "grok-build-0.1": 0.001875,               // Coding specialist (estimate, same tier)
+  "grok-build-0.1": 0.001875,               // Retired Nov 19, 2026 (kept so old usage records still price)
   "grok-4.20-0309-reasoning": 0.004,        // ($2 + $6) / 2 / 1000 (legacy)
   "grok-4.20-0309-non-reasoning": 0.004,    // ($2 + $6) / 2 / 1000 (legacy)
   "grok-4.20-multi-agent-0309": 0.004,      // ($2 + $6) / 2 / 1000 (legacy)

@@ -4,7 +4,7 @@
 
 ### Multi-Model AI Orchestration Platform
 
-[![Version](https://img.shields.io/badge/version-2.36.0-blue.svg)](https://www.npmjs.com/package/tachibot-mcp)
+[![Version](https://img.shields.io/badge/version-2.37.0-blue.svg)](https://www.npmjs.com/package/tachibot-mcp)
 [![Tools](https://img.shields.io/badge/tools-67_active-brightgreen.svg)](#-tool-ecosystem-67-tools)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-green.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen.svg)](https://nodejs.org)
@@ -12,7 +12,7 @@
 
 **67 AI tools. 11 providers. One protocol.**
 
-Orchestrate Perplexity, Grok 4.7, GPT-6 Astra, Gemini, Qwen, Kimi K3, and MiniMax M3
+Orchestrate Perplexity, Grok 4.7, GPT-6.2 Astra, Gemini, Qwen, Kimi K3, and MiniMax M3
 from Claude Code, Claude Desktop, Cursor, or any MCP client.
 
 [Get Started](#-quick-start) &#183; [View Tools](#-tool-ecosystem-67-tools) &#183; [Documentation](https://tachibot.com/docs)
@@ -29,6 +29,15 @@ from Claude Code, Claude Desktop, Cursor, or any MCP client.
 ---
 
 ## What's New
+
+### v2.37.0
+- **GPT-6.2 Astra is the OpenAI default.** `gpt-6.2-astra` ($8/$40) replaces `gpt-6-astra` ($10/$50) and falls back to it when a key has no 6.2 access.
+- **The mid tier moves to `gpt-6.2-sol`** at the same $2/$10. It runs `openai_search`, `openai_explain`, the jury's GPT juror, the planner's critique step and the judge escalation.
+- **Code tasks move to `gpt-6.1-terra`** ($1/$5), half the price of `gpt-5.6-terra`, which stays as its fallback.
+- **Gemini 4 Carbon is the reasoning and judge default.** Google deprecated `gemini-4-argon` on Dec 1, 2026 and serves it with `gemini-4-carbon` from Dec 15. `TACHI_GEMINI_PRO_MODEL` still overrides the choice.
+- **Fixes:** cost tracking priced `gemini-4-argon` at its expired intro rate and had no price for `grok-4.7`, `grok-4.6` or `gemini-3.8-flash`.
+- **`grok-build-0.1` is no longer offered.** xAI stopped serving it on Nov 19, 2026.
+- Tool count unchanged at 67.
 
 ### v2.36.0
 - **Azure OpenAI (experimental).** Set `TACHI_OPENAI_TRANSPORT=azure` plus `AZURE_OPENAI_ENDPOINT` and a key, and the OpenAI tools call your Azure resource instead of api.openai.com. Every other provider works as before. `AZURE_OPENAI_DEPLOYMENTS` maps model ids to your deployment names. Not yet verified against a live Azure resource.
@@ -191,9 +200,9 @@ Skills automatically adapt to your configured API keys. Even with just 1-2 provi
 
 ### Multi-Model Intelligence
 - **67 AI Tools** across 11 providers &mdash; Perplexity, Grok, GPT-6, Gemini, Qwen, Kimi, MiniMax, DeepSeek, GLM (Zhipu), StepFun, TypeSafe Jev, plus free local models (Ollama / LM Studio / llama.cpp / vLLM)
-- **Gemini 4 Argon** (`gemini-4-argon`, GA Oct 13 2026) &mdash; reasoning/judge default; set `TACHI_GEMINI_PRO_MODEL=gemini-3.1-pro-preview` to roll back. Flash/search tier is `gemini-3.8-flash`
+- **Gemini 4 Carbon** (`gemini-4-carbon`, GA Nov 10 2026) &mdash; reasoning/judge default (Argon was deprecated Dec 1 2026); set `TACHI_GEMINI_PRO_MODEL=gemini-3.1-pro-preview` to roll back. Flash/search tier is `gemini-3.8-flash`
 - **Multi-Model Council** &mdash; planner_maker synthesizes plans from six labs into bite-sized TDD steps. Code analysis runs on DeepSeek V4 Pro; set `TACHI_PLANNER_TIER=standard` for the cheaper Qwen3-Coder-Next lineup
-- **Jury** &mdash; the GPT juror runs on `gpt-6.1-sol`; override with `TACHI_JURY_OPENAI_MODEL` (e.g. `gpt-6-astra`)
+- **Jury** &mdash; the GPT juror runs on `gpt-6.2-sol`; override with `TACHI_JURY_OPENAI_MODEL` (e.g. `gpt-6.2-astra`)
 - **Smart Routing** &mdash; Automatic model selection for optimal results
 - **OpenRouter Gateway** &mdash; Optional single API key for all providers
 

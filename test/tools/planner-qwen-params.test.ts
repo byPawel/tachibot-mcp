@@ -147,19 +147,19 @@ describe("planner judge_draft step", () => {
 });
 
 /**
- * Critique step pins GPT-6.1 Sol on openai_reason (whose default is Astra).
+ * Critique step pins the GPT-6 Sol tier on openai_reason (whose default is Astra).
  */
-describe("planner critique step emits schema-valid openai_reason params on GPT-6.1 Sol", () => {
+describe("planner critique step emits schema-valid openai_reason params on the Sol tier", () => {
   const critiqueStep = ALL_WORKFLOW_STEPS.find((s: any) => s.id === "critique");
   const openaiReasonSchema = withParamAliases(openaiGpt5ReasonTool as any).parameters;
 
-  it("params parse and keep model gpt-6.1-sol", () => {
+  it("params parse and keep model gpt-6.2-sol", () => {
     expect(critiqueStep!.tool).toBe("openai_reason");
     const params = critiqueStep!.buildParams("add rate limiting", "", "", "", { analyze_qwen: "a", analyze_kimi: "b" });
     const parsed = openaiReasonSchema.safeParse(params);
     if (!parsed.success) {
       throw new Error(`openai_reason params failed: ${JSON.stringify(parsed.error.issues)}`);
     }
-    expect(parsed.data.model).toBe("gpt-6.1-sol");
+    expect(parsed.data.model).toBe("gpt-6.2-sol");
   });
 });

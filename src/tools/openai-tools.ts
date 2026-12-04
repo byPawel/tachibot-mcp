@@ -167,7 +167,7 @@ function extractApiErrorMessage(body: string): string {
   return flat.length > 200 ? `${flat.slice(0, 200)}…` : flat;
 }
 
-// GPT-6 Astra (Sep 2026) default + GPT-5.6 sol / terra / luna tiers; see OPENAI_MODELS in
+// GPT-6.2 Astra (Nov 2026) default + GPT-6 / GPT-5.6 tiers; see OPENAI_MODELS in
 // src/config/model-constants.ts for the authoritative tier list and pricing.
 
 // Type alias for model strings
@@ -176,10 +176,10 @@ export type OpenAIModel = string;
 // Re-export for backward compatibility
 // "Thinking" mode = the flagship tier with reasoning.effort="high"/"xhigh"
 export const OpenAIModel5 = {
-  DEFAULT: OPENAI_MODELS.DEFAULT,     // gpt-6-astra (use with reasoning.effort)
-  THINKING: OPENAI_MODELS.DEFAULT,    // gpt-6-astra + high effort = "thinking"
-  PRO: OPENAI_MODELS.PRO,             // gpt-6-astra + xhigh effort (no separate pro API model)
-  INSTANT: OPENAI_MODELS.DEFAULT,     // gpt-6-astra + low effort = fast
+  DEFAULT: OPENAI_MODELS.DEFAULT,     // gpt-6.2-astra (use with reasoning.effort)
+  THINKING: OPENAI_MODELS.DEFAULT,    // gpt-6.2-astra + high effort = "thinking"
+  PRO: OPENAI_MODELS.PRO,             // gpt-6.2-astra + xhigh effort (no separate pro API model)
+  INSTANT: OPENAI_MODELS.DEFAULT,     // gpt-6.2-astra + low effort = fast
   // Legacy aliases
   FULL: OPENAI_MODELS.DEFAULT,
   CODEX_MINI: OPENAI_MODELS.DEFAULT,
@@ -190,13 +190,13 @@ export const OpenAIModel5 = {
 export const OpenAI52Model = OpenAIModel5;
 export const OpenAI51Model = OpenAIModel5;
 
-// Models served by the Responses API: the GPT-5.x family and GPT-6 (gpt-6-astra).
+// Models served by the Responses API: the GPT-5.x family and every GPT-6 id (gpt-6-*, gpt-6.1-*, gpt-6.2-*).
 // Anything else (legacy gpt-4.x, o-series) stays on Chat Completions.
 function usesResponsesAPI(model: string): boolean {
   return model.startsWith('gpt-5.') || model.startsWith('gpt-6');
 }
 
-// gpt-6-astra accepts only low|medium|high|xhigh|max — "none"/"minimal" are a 400.
+// GPT-6 models accept only low|medium|high|xhigh|max — "none"/"minimal" are a 400 (verified on gpt-6-astra).
 // Send the cheapest accepted level instead of failing the attempt; GPT-5.6 tiers
 // still receive the caller's value unchanged (they accept "none").
 function effortForModel(model: string, effort: string): string {
@@ -211,6 +211,34 @@ function effortForModel(model: string, effort: string): string {
  * GPT-5.x and GPT-6 use the /v1/responses endpoint
  */
 /** Traced entry point — one span per call in the trace view (pass-through when TACHIBOT_TRACE_UI is off). */
+/** Runtime fallback chain per model. Shared by callOpenAI and the web-search path. */
+const MODEL_FALLBACKS: Record<string, string[]> = {
+  // GPT-6.2 (Nov 17, 2026): each tier degrades to its predecessor first, so an org
+  // without 6.2 access (403/404) still gets the same tier one version back.
+  "gpt-6.2-astra": ["gpt-6-astra", "gpt-6.2-sol", "gpt-5.6-terra"],
+  "gpt-6.2-sol": ["gpt-6.1-sol", "gpt-6-sol", "gpt-5.6-terra"],
+  // gpt-6.1-terra (Oct 26, 2026) replaced gpt-5.6-terra for code at half the price
+  "gpt-6.1-terra": ["gpt-5.6-terra", "gpt-5.5"],
+  // gpt-6-astra rolled out to a limited set of orgs first (Sep 2026): an org without
+  // access gets 403/404, so degrade to the mid tier, then terra.
+  "gpt-6-astra": ["gpt-6.1-sol", "gpt-6-sol", "gpt-5.6-terra"],
+  // gpt-6.1-sol (Sep 29, 2026) replaced gpt-6-sol at the same $2/$10
+  "gpt-6.1-sol": ["gpt-6-sol", "gpt-5.6-terra"],
+  // GPT-6 sol/luna (Sep 14, 2026) fall back to their 5.6 namesakes, then terra
+  "gpt-6-sol": ["gpt-5.6-sol", "gpt-5.6-terra"],
+  "gpt-6-luna": ["gpt-5.6-luna", "gpt-5.6-terra"],
+  // gpt-5.6-sol is org-verification gated (403 "insufficient permissions" until verified);
+  // terra matches gpt-5.5 quality at half price, so it's the safe runtime fallback.
+  "gpt-5.6-sol": ["gpt-5.6-terra", "gpt-5.5"],
+  "gpt-5.6-terra": ["gpt-5.5"],
+  "gpt-5.6-luna": ["gpt-5.6-terra"],
+  // Legacy 5.4 names (retired) — route to the equivalent current tier so old
+  // callers/configs degrade to a live model instead of 404ing on a dead one.
+  "gpt-5.4": ["gpt-5.6-terra", "gpt-5.5"],
+  "gpt-5.4-mini": ["gpt-5.6-luna", "gpt-5.6-terra"],
+  "gpt-5.4-pro": ["gpt-5.6-sol", "gpt-5.6-terra"]
+};
+
 export function callOpenAI(...args: Parameters<typeof callOpenAIImpl>): Promise<string> {
   return traceSpan('model', `openai:${args[1] ?? OPENAI_MODELS.INSTANT}`, lastMessageText(args[0]), () => callOpenAIImpl(...args));
 }
@@ -259,29 +287,9 @@ async function callOpenAIImpl(
   });
 
   // Model fallback chain
-  const modelFallbacks: Record<string, string[]> = {
-    // gpt-6-astra rolled out to a limited set of orgs first (Sep 2026): an org without
-    // access gets 403/404, so degrade to the previous flagship, then terra.
-    "gpt-6-astra": ["gpt-6.1-sol", "gpt-6-sol", "gpt-5.6-terra"],
-    // gpt-6.1-sol (Sep 29, 2026) replaced gpt-6-sol at the same $2/$10
-    "gpt-6.1-sol": ["gpt-6-sol", "gpt-5.6-terra"],
-    // GPT-6 sol/luna (Sep 14, 2026) fall back to their 5.6 namesakes, then terra
-    "gpt-6-sol": ["gpt-5.6-sol", "gpt-5.6-terra"],
-    "gpt-6-luna": ["gpt-5.6-luna", "gpt-5.6-terra"],
-    // gpt-5.6-sol is org-verification gated (403 "insufficient permissions" until verified);
-    // terra matches gpt-5.5 quality at half price, so it's the safe runtime fallback.
-    "gpt-5.6-sol": ["gpt-5.6-terra", "gpt-5.5"],
-    "gpt-5.6-terra": ["gpt-5.5"],
-    "gpt-5.6-luna": ["gpt-5.6-terra"],
-    // Legacy 5.4 names (retired) — route to the equivalent current tier so old
-    // callers/configs degrade to a live model instead of 404ing on a dead one.
-    "gpt-5.4": ["gpt-5.6-terra", "gpt-5.5"],
-    "gpt-5.4-mini": ["gpt-5.6-luna", "gpt-5.6-terra"],
-    "gpt-5.4-pro": ["gpt-5.6-sol", "gpt-5.6-terra"]
-  };
 
   // TACHI_MODEL_FALLBACK=off: answer with the requested model or report its error
-  const modelsToTry = [model, ...(modelFallbackEnabled() ? modelFallbacks[model] || [] : [])];
+  const modelsToTry = [model, ...(modelFallbackEnabled() ? MODEL_FALLBACKS[model] || [] : [])];
   let firstFailureReason = '';
   console.error(`🔍 TRACE: Models to try: ${modelsToTry.join(', ')}`);
   // Every attempt is recorded — reporting only the LAST one hides why the
@@ -581,9 +589,9 @@ export const openaiGpt5ReasonTool = defineModelTool({
       .optional()
       .default("analytical")
       .describe("Reasoning mode (e.g., mathematical, scientific, logical, analytical)"),
-    model: z.enum(["gpt-6-astra", "gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"])
+    model: z.enum(["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna", "gpt-6-astra", "gpt-6.1-sol", "gpt-6-sol", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"])
       .optional()
-      .describe("Model to use - gpt-6-astra (default, flagship), gpt-6.1-sol (mid tier), gpt-6-sol (previous mid tier), gpt-6-luna (fast/cheap), gpt-5.6-sol/terra/luna (previous generation)")
+      .describe("Model to use - gpt-6.2-astra (default, flagship), gpt-6.2-sol (mid tier), gpt-6.1-terra (fast, lower cost), gpt-6-luna (cheapest), gpt-6-astra / gpt-6.1-sol / gpt-6-sol and gpt-5.6-sol/terra/luna (previous generations)")
   }),
   execute: async (args: { query: string; context?: string; files?: string[]; mode?: string; model?: string }, { log, reportProgress, skipValidation }: any) => {
     const modePrompts = {
@@ -638,12 +646,12 @@ export const openAIBrainstormTool = defineModelTool({
     constraints: z.string().optional().describe("Technical constraints: language, framework, performance requirements, team size"),
     ...filesField,
     quantity: z.number().optional().describe("Number of approaches to generate (default: 5)"),
-    model: z.enum(["gpt-6-astra", "gpt-6.1-sol", "gpt-6-sol", "gpt-6-luna", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"])
+    model: z.enum(["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna", "gpt-6-astra", "gpt-6.1-sol", "gpt-6-sol", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"])
       .optional()
-      .describe("Model to use - gpt-6-astra (default, flagship), gpt-6.1-sol (mid tier), gpt-6-sol (previous mid tier), gpt-6-luna (fast/cheap), gpt-5.6-sol/terra/luna (previous generation)"),
+      .describe("Model to use - gpt-6.2-astra (default, flagship), gpt-6.2-sol (mid tier), gpt-6.1-terra (fast, lower cost), gpt-6-luna (cheapest), gpt-6-astra / gpt-6.1-sol / gpt-6-sol and gpt-5.6-sol/terra/luna (previous generations)"),
     reasoning_effort: z.enum(["none", "low", "medium", "high", "xhigh", "max"])
       .optional()
-      .describe("Reasoning effort level - must be one of: none, low, medium, high, xhigh, max (gpt-6-astra runs none as low)"),
+      .describe("Reasoning effort level - must be one of: none, low, medium, high, xhigh, max (GPT-6 models run none as low)"),
     max_tokens: z.number().optional().describe("Maximum tokens for response")
   }),
   execute: async (args: { problem: string; constraints?: string; files?: string[]; quantity?: number; model?: string; reasoning_effort?: string; max_tokens?: number }, options: any = {}) => {
@@ -815,7 +823,7 @@ ${FORMAT_INSTRUCTION}`
 
 /**
  * Call OpenAI Responses API with web_search tool enabled
- * Uses GPT-6.1 Sol with real-time web search capability
+ * Uses the sol tier with real-time web search capability
  */
 async function callOpenAIWithSearch(
   query: string,
@@ -854,15 +862,14 @@ async function callOpenAIWithSearch(
     webSearchTool.user_location = userLocation;
   }
 
-  const requestBody = {
+  const requestBase = {
     // Web search bills a FLAT $10/1k calls regardless of model, so the model is the only
     // cost lever here — and this was set to the $5/$30 flagship for what is mostly grounded
-    // lookup. gpt-6.1-sol ($2/$10) is cheaper than terra ($2/$12) and keeps the long-context
+    // lookup. The sol tier ($2/$10, gpt-6.2-sol since Dec 4 2026) keeps the long-context
     // recall that luna trades away — which matters because search results are large inputs.
     // Verified 2026-10-14: same "what did Google release Oct 13" query — terra answered with
     // a minor Ads update, 6.1-sol found Gemini 4 Argon. Effort stays at the API default
     // (medium) so multi-step queries still get agentic search.
-    model: transport.resolveModel(OPENAI_MODELS.SOL),
     input: [
       {
         role: "system",
@@ -879,20 +886,48 @@ async function callOpenAIWithSearch(
 
   console.error(`🔍 TRACE: callOpenAIWithSearch - query: ${query.substring(0, 50)}...`);
 
-  try {
-    const response = await fetch(transport.responsesUrl, {
-      method: "POST",
-      headers: {
-        ...transport.headers,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(requestBody),
-    });
+  // Same chain as callOpenAI: an org without the newest sol tier (403/404) still gets search
+  // from the previous one, disclosed with the degraded banner. TACHI_MODEL_FALLBACK=off
+  // keeps it to the requested model.
+  const requested: string = OPENAI_MODELS.SOL;
+  const modelsToTry = [requested, ...(modelFallbackEnabled() ? MODEL_FALLBACKS[requested] || [] : [])];
+  const attemptErrors: string[] = [];
+  let firstFailureReason = "";
 
-    if (!response.ok) {
-      const error = await response.text();
-      console.error(`🔍 TRACE: OpenAI search failed - ${response.status}: ${error}`);
-      return `[${transport.label} search error: ${response.status} ${response.statusText} — ${extractApiErrorMessage(error)}]`;
+  try {
+    let response: Response | undefined;
+    let answeredBy: string = requested;
+    for (const currentModel of modelsToTry) {
+      const attempt = await fetch(transport.responsesUrl, {
+        method: "POST",
+        headers: {
+          ...transport.headers,
+          "Content-Type": "application/json",
+        },
+        // Deployment is resolved per candidate; shape rules stay keyed on the canonical id.
+        body: JSON.stringify({ model: transport.resolveModel(currentModel), ...requestBase }),
+      });
+      if (attempt.ok) {
+        response = attempt;
+        answeredBy = currentModel;
+        break;
+      }
+
+      const error = await attempt.text();
+      console.error(`🔍 TRACE: OpenAI search failed - ${currentModel} → ${attempt.status}: ${error}`);
+      attemptErrors.push(`${currentModel} → ${attempt.status} ${attempt.statusText}: ${extractApiErrorMessage(error)}`);
+      firstFailureReason ||= describeFailure(error, attempt.status);
+
+      // Billing, 401 and content-filter stops end the chain, as in callOpenAI.
+      if (isBillingFailure(error, attempt.status) || isTerminalFailure(error, attempt.status)) break;
+      // Only "this model is not available to you" moves on to the next candidate.
+      const modelUnavailable = attempt.status === 404 || attempt.status === 403
+        || error.includes("model") || error.includes("not found") || error.includes("insufficient permissions");
+      if (!modelUnavailable) break;
+    }
+
+    if (!response) {
+      return `[${transport.label} search error: ${attemptErrors.join(" | ")}]`;
     }
 
     const data = await response.json() as any;
@@ -927,7 +962,10 @@ async function callOpenAIWithSearch(
       textContent += "\n\nSources:\n" + [...new Set(citations)].join("\n");
     }
 
-    return stripFormatting(textContent || "No search results found");
+    const banner = answeredBy !== requested
+      ? degradedBanner(requested, answeredBy, firstFailureReason || "request failed")
+      : "";
+    return banner + stripFormatting(textContent || "No search results found");
   } catch (error) {
     console.error(`🔍 TRACE: OpenAI search exception:`, error);
     return `[OpenAI search error: ${error instanceof Error ? error.message : String(error)}]`;

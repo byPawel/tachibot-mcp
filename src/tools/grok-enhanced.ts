@@ -545,7 +545,6 @@ export function getGrokStatus(): {
       'Grok 4.7 also powers live search (grok_search) — best-cited grounded answers',
       'Grok 4.6 (grok-4.6): Previous flagship/search model, kept for explicit picks ($2/$6)',
       'Grok 4.3 (grok-4.3): Previous flagship, kept as fallback — 1M context, lowest verified hallucination ($1.25/$2.50)',
-      'Grok Build (grok-build-0.1): Fast agentic coding specialist, 256k context',
       'Live web search with citations',
       'Function calling',
       'Structured outputs',

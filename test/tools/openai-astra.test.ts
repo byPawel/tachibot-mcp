@@ -72,11 +72,48 @@ function mockFetch(respond: (body: any) => { status: number; json: unknown }) {
 const succeed = (body: any) => ({ status: 200, json: completedBody(body.model) });
 
 describe("GPT-6 Astra", () => {
-  test("is the default OpenAI model, with sol kept as an explicit tier", () => {
-    expect(OPENAI_MODELS.ASTRA).toBe("gpt-6-astra");
-    expect(OPENAI_MODELS.DEFAULT).toBe("gpt-6-astra");
-    expect(OPENAI_MODELS.SOL).toBe("gpt-6.1-sol");
+  test("GPT-6.2 Astra is the default, with the previous ids kept as explicit tiers", () => {
+    expect(OPENAI_MODELS.ASTRA).toBe("gpt-6.2-astra");
+    expect(OPENAI_MODELS.DEFAULT).toBe("gpt-6.2-astra");
+    expect(OPENAI_MODELS.ASTRA_6_0).toBe("gpt-6-astra");
+    expect(OPENAI_MODELS.SOL).toBe("gpt-6.2-sol");
+    expect(OPENAI_MODELS.SOL_6_1).toBe("gpt-6.1-sol");
     expect(OPENAI_MODELS.SOL_6_0).toBe("gpt-6-sol");
+    expect(OPENAI_MODELS.TERRA).toBe("gpt-6.1-terra");
+    expect(OPENAI_MODELS.TERRA_5_6).toBe("gpt-5.6-terra");
+  });
+
+  test.each(["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra"])(
+    "%s uses the Responses API with GPT-6 rules (no temperature, 'none' runs as 'low')",
+    async (model) => {
+      mockFetch(succeed);
+
+      await callOpenAI(messages, model, 0.7, 8000, "none", false, true);
+
+      expect(calls[0].url).toBe("https://api.openai.com/v1/responses");
+      expect(calls[0].body.model).toBe(model);
+      expect(calls[0].body.reasoning).toEqual({ effort: "low" });
+      expect(calls[0].body).not.toHaveProperty("temperature");
+    },
+  );
+
+  test.each([
+    ["gpt-6.2-astra", "gpt-6-astra"],
+    ["gpt-6.2-sol", "gpt-6.1-sol"],
+    ["gpt-6.1-terra", "gpt-5.6-terra"],
+  ])("%s falls back to its predecessor %s, with a degraded banner", async (model, predecessor) => {
+    mockFetch((body) =>
+      body.model === model
+        ? { status: 404, json: { error: { message: `The model ${model} does not exist` } } }
+        : succeed(body),
+    );
+
+    const result = await callOpenAI(messages, model, 0.7, 8000, "high", false, true);
+
+    expect(calls.map((c) => c.body.model)).toEqual([model, predecessor]);
+    expect(result.startsWith(`[degraded: ${model} unavailable`)).toBe(true);
+    expect(result).toContain(`answered by ${predecessor}]`);
+    expect(result).toContain("a real answer");
   });
 
   test("uses the Responses API with reasoning effort and no temperature", async () => {
