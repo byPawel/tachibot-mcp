@@ -61,10 +61,10 @@ interface GatewayOptions {
  * Check if gateway mode is enabled
  * Reads env vars fresh each time (not cached at module load)
  */
-export function isGatewayEnabled(): boolean {
-  if (isProviderLocked()) return false; // provider lock: no OpenRouter egress
-  const enabled = process.env.USE_OPENROUTER_GATEWAY === 'true';
-  const hasKey = !!process.env.OPENROUTER_API_KEY;
+export function isGatewayEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (isProviderLocked(env)) return false; // provider lock: no OpenRouter egress
+  const enabled = env.USE_OPENROUTER_GATEWAY === 'true';
+  const hasKey = !!env.OPENROUTER_API_KEY;
   return enabled && hasKey;
 }
 

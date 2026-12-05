@@ -9,6 +9,7 @@
  * reports the file on disk and this shell's environment.
  */
 
+import * as fs from "node:fs";
 import os from "node:os";
 import * as readline from "node:readline/promises";
 import {
@@ -24,12 +25,18 @@ import {
 import { getUserConfigPath, loadUserConfig, updateUserConfig, type UserConfig } from "../config/user-config.js";
 import { PROMPT_ROLES, PROMPT_VARIANTS, promptWarnings, resolvePromptVariant, type PromptRole } from "../prompts/variants.js";
 import { PROMPT_BUILDERS } from "../prompts/builders.js";
-import { hasOpenRouterApiKey, isAzureOpenAISelected, isProviderLocked } from "../utils/api-keys.js";
+import { isAzureOpenAISelected } from "../utils/api-keys.js";
+import { isGatewayEnabled } from "../utils/openrouter-gateway.js";
+import { loadServerEnv } from "../utils/load-env.js";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
 
 export interface ConfigIO {
   out: (s: string) => void;
   file: string;
   env: NodeJS.ProcessEnv;
+  /** The server .env that was loaded into `env` (null: none found). Only used for the screen's footer. */
+  envFile?: string | null;
 }
 
 export interface RoleRow {
@@ -69,17 +76,13 @@ export interface ConfigView {
   endpoints: EndpointRow[];
   prompts: PromptRow[];
   warnings: string[];
+  envFile: string | null;
 }
 
 const GATEWAY_NOTE = "gateway: chat completions only — no reasoning effort, no live search, 4000-token default";
 
-/** Same rule as isGatewayEnabled(), read from the CLI's env instead of process.env. */
-function gatewayOn(env: NodeJS.ProcessEnv): boolean {
-  return !isProviderLocked(env) && env.USE_OPENROUTER_GATEWAY === "true" && hasOpenRouterApiKey(env);
-}
-
 function endpointRows(env: NodeJS.ProcessEnv): EndpointRow[] {
-  const gw = gatewayOn(env);
+  const gw = isGatewayEnabled(env);
   const gated = (provider: string): EndpointRow =>
     gw ? { provider, transport: "openrouter gateway", note: GATEWAY_NOTE } : { provider, transport: "direct" };
   return [
@@ -132,7 +135,7 @@ export function buildConfigView(io: ConfigIO): ConfigView {
   });
   warnings.push(...promptWarnings(io.env, config));
 
-  return { file: io.file, roles, endpoints: endpointRows(io.env), prompts, warnings: [...new Set(warnings)] };
+  return { file: io.file, roles, endpoints: endpointRows(io.env), prompts, warnings: [...new Set(warnings)], envFile: io.envFile ?? null };
 }
 
 // ---------------------------------------------------------------------------
@@ -200,7 +203,8 @@ export function renderConfigScreen(view: ConfigView): string {
   out.push(
     "! = the provider key for that row is missing. 'used by (shares this model)' lists tools on the same pinned model; only the role named in the row is changed by setting it.",
     "Change: tachibot config set roles.judge openai   ·   Menu: tachibot config   ·   Prompt text: tachibot config prompts <tool>",
-    "Shows the file on disk and this shell's environment; a running server picks a change up on its next tool call.",
+    `Keys read from: ${view.envFile ? `this shell and the server .env (${tilde(view.envFile)})` : "this shell; no server .env found"}. Keys set only in an MCP client's env block are not visible here, so ! can be a false alarm; run the doctor tool inside the client for the server's own view.`,
+    "Shows the config file on disk; a running server picks a change up on its next tool call.",
   );
   return out.join("\n");
 }
@@ -273,11 +277,17 @@ function cmdGet(args: string[], io: ConfigIO): number {
   return 0;
 }
 
+const KEY_SHAPED = /^(sk-|xai-|AIza|pplx-)/i;
+
 function cmdSet(args: string[], io: ConfigIO): number {
   if (args.length < 2) { io.out("usage: tachibot config set <key> <value>"); return 1; }
   const ref = parseKey(args[0]);
   if (typeof ref === "string") { io.out(`error: ${ref}`); return 1; }
   const raw = args.slice(1).join(" ").trim();
+  if (KEY_SHAPED.test(raw)) {
+    io.out("error: that value looks like an API key; the config file never holds credentials (set keys in the environment or .env)");
+    return 1;
+  }
 
   // Validate everything before touching the file.
   let value = raw;
@@ -310,6 +320,12 @@ function cmdReset(args: string[], io: ConfigIO): number {
     const parsed = parseKey(args[0]);
     if (typeof parsed === "string") { io.out(`error: ${parsed}`); return 1; }
     ref = parsed;
+  }
+  const current = fs.existsSync(io.file) ? loadUserConfig(io.file).config : null;
+  const isSet = current && (ref ? ref.id in current[ref.section] : Object.keys(current.roles).length + Object.keys(current.prompts).length > 0);
+  if (!isSet) {
+    io.out("nothing to reset");
+    return 0;
   }
   const next = updateUserConfig((c) => {
     if (!ref) return { ...c, roles: {}, prompts: {} };
@@ -446,8 +462,16 @@ export async function runConfigMenu(io: ConfigIO, rl: MenuReadline): Promise<voi
 }
 
 /** Entry point for `tachibot config ...`. Sets process.exitCode; the bin dispatcher exits with it. */
-export async function runConfigCli(argv: string[]): Promise<void> {
-  const io: ConfigIO = { out: (s) => console.log(s), file: getUserConfigPath(), env: process.env };
+export async function runConfigCli(argv: string[], opts: { envPath?: string } = {}): Promise<void> {
+  // Same .env, same override rule as the server (dist/src/cli -> project root).
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const loaded = loadServerEnv(opts.envPath ?? path.resolve(here, "../../../.env"));
+  const io: ConfigIO = {
+    out: (s) => console.log(s),
+    file: getUserConfigPath(),
+    env: process.env,
+    envFile: loaded.found ? loaded.path : null,
+  };
   if (argv.length === 0 && process.stdin.isTTY && process.stdout.isTTY) {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
     try {

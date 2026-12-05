@@ -12,7 +12,7 @@ console.warn = function(...args: any[]) {
 };
 
 // Load environment variables FIRST, before any other imports
-import { config as dotenvConfig } from 'dotenv';
+import { loadServerEnv } from "./utils/load-env.js";
 import { wrapToolExecute } from "./config/user-config.js";
 import * as path from 'path';
 import { readFileSync } from 'fs';
@@ -25,20 +25,7 @@ const __dirname = path.dirname(__filename);
 // Theme vars (RENDER_OUTPUT, TACHIBOT_THEME) can be set in Claude Code settings
 const envPath = path.resolve(__dirname, '../../.env');
 
-// Save theme-related vars before loading .env
-const savedThemeVars = {
-  RENDER_OUTPUT: process.env.RENDER_OUTPUT,
-  TACHIBOT_THEME: process.env.TACHIBOT_THEME,
-};
-
-dotenvConfig({
-  path: envPath,
-  override: true  // API keys from .env take priority
-});
-
-// Restore theme vars if they were set
-if (savedThemeVars.RENDER_OUTPUT) process.env.RENDER_OUTPUT = savedThemeVars.RENDER_OUTPUT;
-if (savedThemeVars.TACHIBOT_THEME) process.env.TACHIBOT_THEME = savedThemeVars.TACHIBOT_THEME;
+loadServerEnv(envPath);
 
 // Import centralized API key utilities
 import { hasGrokApiKey, hasOpenAIApiKey, hasPerplexityApiKey, hasGeminiApiKey, hasOpenRouterApiKey, isProviderLocked, isAzureOpenAIRequested } from "./utils/api-keys.js";

@@ -174,6 +174,86 @@ describe("tachibot config", () => {
   });
 });
 
+describe("tachibot config: keys, reset no-ops, credentials", () => {
+  test("a keyless view renders where keys were read from and the false-alarm caveat", () => {
+    const { io } = mk();
+    const none = renderConfigScreen(buildConfigView(io));
+    expect(none).toContain("no server .env found");
+    expect(none).toContain("MCP client's env block are not visible here");
+    expect(none).toContain("doctor tool");
+    expect(none).toContain("picks a change up on its next tool call");
+    const withEnv = renderConfigScreen(buildConfigView({ ...io, envFile: "/srv/tachi/.env" }));
+    expect(withEnv).toContain("/srv/tachi/.env");
+  });
+
+  test("loadServerEnv reads a scratch .env with override and reports the path", async () => {
+    const { loadServerEnv } = await import("../../src/utils/load-env.js");
+    const envFile = path.join(dir, ".env");
+    fs.writeFileSync(envFile, "TACHI_TEST_LOADENV_KEY=from-file\n");
+    process.env.TACHI_TEST_LOADENV_KEY = "from-shell";
+    try {
+      expect(loadServerEnv(envFile)).toEqual({ path: envFile, found: true });
+      expect(process.env.TACHI_TEST_LOADENV_KEY).toBe("from-file");
+      expect(loadServerEnv(path.join(dir, "missing.env")).found).toBe(false);
+    } finally {
+      delete process.env.TACHI_TEST_LOADENV_KEY;
+    }
+  });
+
+  test("runConfigCli loads the scratch .env and prints its path", async () => {
+    const { runConfigCli } = await import("../../src/cli/config.js");
+    const envFile = path.join(dir, ".env");
+    fs.writeFileSync(envFile, "TACHI_TEST_CLI_MARK=1\n");
+    const prevFile = process.env.TACHI_CONFIG_FILE;
+    process.env.TACHI_CONFIG_FILE = file;
+    const log = console.log;
+    const captured: string[] = [];
+    console.log = (s: string) => { captured.push(String(s)); };
+    try {
+      await runConfigCli(["list"], { envPath: envFile });
+    } finally {
+      console.log = log;
+      if (prevFile === undefined) delete process.env.TACHI_CONFIG_FILE; else process.env.TACHI_CONFIG_FILE = prevFile;
+      delete process.env.TACHI_TEST_CLI_MARK;
+      process.exitCode = 0;
+    }
+    expect(captured.join("\n")).toContain(envFile);
+  });
+
+  test("set rejects a key-shaped value for any role and writes nothing", () => {
+    const { io, lines } = mk();
+    for (const v of ["sk-abc123", "xai-abc", "AIzaSyX", "pplx-1"]) {
+      expect(runConfigCommand(["set", "roles.model.kimi", v], io)).toBe(1);
+    }
+    expect(runConfigCommand(["set", "roles.judge", "sk-x"], io)).toBe(1);
+    expect(lines.join(" ")).toContain("never holds credentials");
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  test("reset of an absent key, or with no file, says nothing to reset and writes nothing", () => {
+    const { io, lines } = mk();
+    expect(runConfigCommand(["reset"], io)).toBe(0);
+    expect(runConfigCommand(["reset", "roles.judge"], io)).toBe(0);
+    expect(fs.existsSync(file)).toBe(false);
+    fs.writeFileSync(file, JSON.stringify({ version: 1, roles: { planner: "standard" } }) + "\n");
+    const before = fs.readFileSync(file, "utf8");
+    const mtime = fs.statSync(file).mtimeMs;
+    expect(runConfigCommand(["reset", "roles.judge"], io)).toBe(0);
+    expect(fs.readFileSync(file, "utf8")).toBe(before);
+    expect(fs.statSync(file).mtimeMs).toBe(mtime);
+    expect(lines.filter((l) => l === "nothing to reset")).toHaveLength(3);
+  });
+
+  test("reset keeps unknown top-level keys", () => {
+    fs.writeFileSync(file, JSON.stringify({ version: 1, roles: { judge: "openai" }, extra: { keep: true } }));
+    const { io } = mk();
+    runConfigCommand(["reset"], io);
+    const onDisk = JSON.parse(fs.readFileSync(file, "utf8"));
+    expect(onDisk.roles).toEqual({});
+    expect(onDisk.extra).toEqual({ keep: true });
+  });
+});
+
 describe("tachibot config menu", () => {
   const script = (answers: string[]) => {
     const asked: string[] = [];
