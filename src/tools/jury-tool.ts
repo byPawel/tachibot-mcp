@@ -14,6 +14,7 @@ import { callOpenRouter, OpenRouterModel } from "./openrouter-tools.js";
 import { callLocal } from "./local-tools.js";
 import { callGemini } from "./gemini-tools.js";
 import { GEMINI_MODELS, OPENAI_MODELS } from "../config/model-constants.js";
+import { resolveRole } from "../config/roles.js";
 import { FORMAT_INSTRUCTION } from "../utils/format-constants.js";
 import { isProviderFailure } from "../utils/provider-failure.js";
 import { runJudge, judgeAttribution, type JudgeResult } from "../utils/judge-runner.js";
@@ -32,7 +33,7 @@ import { withHeartbeat } from "../utils/streaming-helper.js";
 // tier ($2/$10); TACHI_JURY_OPENAI_MODEL overrides (e.g. gpt-6.2-astra, gpt-6-luna).
 // Read at call time so .env (loaded after this module) is honoured.
 export function getJuryOpenAIModel(): string {
-  return process.env.TACHI_JURY_OPENAI_MODEL?.trim() || OPENAI_MODELS.SOL;
+  return resolveRole("model.jury_openai").value;
 }
 
 // Per-juror output budget. Reasoning-heavy jurors (GLM, Kimi, DeepSeek,

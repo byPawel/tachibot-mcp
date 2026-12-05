@@ -10,6 +10,7 @@
 import { z } from "zod";
 import { defineModelTool } from "./factory/define-model-tool.js";
 import { getOpenRouterApiKey } from "../utils/api-keys.js";
+import { resolveRole } from "../config/roles.js";
 import { JEV_MODELS } from "../config/model-constants.js";
 
 export const JEV_API_URL = "https://openrouter.ai/api/v1/systemone";
@@ -55,7 +56,7 @@ export function buildJevRequest(args: {
     const { type, instructions, criteria } = args.questions[name];
     questions[name] = type === "noul" ? { type, instructions } : { type, instructions, criteria };
   }
-  return { body: { model: args.model || JEV_DEFAULT_MODEL, state: args.state, questions } };
+  return { body: { model: args.model || resolveRole("model.jev").value, state: args.state, questions } };
 }
 
 export const jevDecideTool = defineModelTool({

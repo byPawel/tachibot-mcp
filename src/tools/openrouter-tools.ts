@@ -18,6 +18,8 @@ import { readFilesIntoContext } from "../utils/file-reader.js";
 import { modelFallbackEnabled, isBillingFailure, describeFailure, degradedBanner } from "../utils/fallback-policy.js";
 import { isProviderFailure } from "../utils/provider-failure.js";
 import { traceSpan, traceUsage, lastMessageText } from "../utils/trace-bus.js";
+import { resolveRole, roleForPinnedModel, type RoleSource } from "../config/roles.js";
+import type { UserConfig } from "../config/user-config.js";
 
 // Load .env in-module rather than relying on import order.
 //
@@ -127,8 +129,29 @@ interface OpenRouterOptions {
   // Reasoning depth. Only models listing `reasoning_effort` honour it (Qwen3.8-Max today);
   // OpenRouter drops it for models that don't, so quota fallbacks stay safe.
   reasoning_effort?: "low" | "medium" | "high";
-  /** Internal: set on the single MODEL_FALLBACKS hop so it can't chain further. */
+  /** Internal: set on the single MODEL_FALLBACKS / pin hop so it can't chain further. */
   __retry?: boolean;
+  /** Internal: the id chosen on the operation's first attempt, carried through every re-entry. */
+  __effective?: string;
+}
+
+/**
+ * The id that goes on the wire for a pinned model: the role's env/config override when the
+ * pinned id belongs to a `model.*` role, else the pinned id itself. Never throws.
+ */
+export function effectiveOpenRouterModel(
+  pinned: string,
+  env: NodeJS.ProcessEnv = process.env,
+  config?: UserConfig,
+): { id: string; roleId?: string; source: RoleSource } {
+  const role = roleForPinnedModel(pinned);
+  if (!role) return { id: pinned, source: "default" };
+  try {
+    const r = resolveRole(role.id, env, config);
+    return r.value ? { id: r.value, roleId: role.id, source: r.source } : { id: pinned, roleId: role.id, source: "default" };
+  } catch {
+    return { id: pinned, roleId: role.id, source: "default" };
+  }
 }
 
 /**
@@ -158,7 +181,17 @@ function withFallbackDisclosure(requested: string, fallback: string, reason: str
  */
 /** Traced entry point — one span per call in the trace view (pass-through when TACHIBOT_TRACE_UI is off). */
 export function callOpenRouter(...args: Parameters<typeof callOpenRouterImpl>): Promise<string> {
-  return traceSpan('model', `openrouter:${args[1] ?? OpenRouterModel.QWEN3_CODER_NEXT}`, lastMessageText(args[0]), () => callOpenRouterImpl(...args));
+  const model = args[1] ?? OpenRouterModel.QWEN3_CODER_NEXT;
+  const opt = args[4];
+  const isRetry = typeof opt === 'boolean' ? opt : !!opt?.__retry;
+  let effective = typeof opt === 'object' ? opt.__effective : undefined;
+  if (!effective) {
+    // Resolve once per operation; legacy fallback hops (__retry) send the model they were given.
+    effective = isRetry ? model : effectiveOpenRouterModel(model).id;
+    const base = typeof opt === 'object' ? opt : (opt ? { __retry: true } : {});
+    args = [args[0], args[1], args[2], args[3], { ...base, __effective: effective }, args[5], args[6]];
+  }
+  return traceSpan('model', `openrouter:${effective}`, lastMessageText(args[0]), () => callOpenRouterImpl(...args));
 }
 
 async function callOpenRouterImpl(
@@ -178,14 +211,31 @@ async function callOpenRouterImpl(
     return `[OpenRouter API key not configured. Add OPENROUTER_API_KEY to .env file]`;
   }
 
+  // The id sent for this whole operation: chosen on the first attempt (see callOpenRouter),
+  // carried through every re-entry. `model` stays the pinned/requested id.
+  const effective = options.__effective ?? (_isRetry ? model : effectiveOpenRouterModel(model).id);
+  const overridden = effective !== model;
+  const carry: OpenRouterOptions = { ...options, __retry: _isRetry, __effective: effective };
+
+  // One hop from an overridden id back to the pin. Forbidden when fallback is off, for
+  // billing failures, and for non-fallback statuses (same gate as MODEL_FALLBACKS).
+  const pinHop = async (status: number | undefined, errorText: string, firstError: string): Promise<string | null> => {
+    if (!overridden || _isRetry || !shouldUseModelFallback(status, errorText)) return null;
+    const reason = describeFailure(errorText, status);
+    console.error(`[OpenRouter] ${effective} failed (${status ?? reason}), falling back to pinned ${model}`);
+    const result = await callOpenRouter(messages, model, temperature, maxTokens,
+      { ...options, __retry: true, __effective: model }, timeoutMs, _budgetRetry);
+    return withFallbackDisclosure(effective, model, reason, firstError, result);
+  };
+
   // Create AbortController for timeout (use provided timeout or model-aware default)
-  const effectiveTimeout = timeoutMs ?? getOpenRouterModelTimeout(model);
+  const effectiveTimeout = timeoutMs ?? Math.max(getOpenRouterModelTimeout(model), getOpenRouterModelTimeout(effective));
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), effectiveTimeout);
 
   try {
     const requestBody: any = {
-      model,
+      model: effective,
       messages,
       temperature,
       max_tokens: maxTokens,
@@ -215,13 +265,17 @@ async function callOpenRouterImpl(
 
       // Model gone / overloaded / quota — one hop to the configured fallback, keeping
       // options (reasoning_effort etc.; the old `true` flag silently dropped them)
-      if (!_isRetry && MODEL_FALLBACKS[model] && shouldUseModelFallback(response.status, errorText)) {
+      if (overridden) {
+        clearTimeout(timeoutId);
+        const hopped = await pinHop(response.status, errorText, `${response.status} ${response.statusText}`);
+        if (hopped !== null) return hopped;
+      } else if (!_isRetry && MODEL_FALLBACKS[model] && shouldUseModelFallback(response.status, errorText)) {
         const fallback = MODEL_FALLBACKS[model]!;
         console.error(`[OpenRouter] ${model} failed (${response.status}), falling back to ${fallback}`);
         clearTimeout(timeoutId);
         return withFallbackDisclosure(model, fallback, describeFailure(errorText, response.status),
           `${response.status} ${response.statusText}`,
-          await callOpenRouter(messages, fallback, temperature, maxTokens, { ...options, __retry: true }, timeoutMs));
+          await callOpenRouter(messages, fallback, temperature, maxTokens, { ...options, __retry: true, __effective: fallback }, timeoutMs));
       }
 
       throw new Error(`OpenRouter API error (${describeFailure(errorText, response.status)}): ${response.status} ${response.statusText} - ${errorText}`);
@@ -243,11 +297,11 @@ async function callOpenRouterImpl(
       }
       if (!_budgetRetry) {
         const bigger = Math.min(Math.max(maxTokens * 3, 32000), 64000);
-        console.error(`[OpenRouter] ${model} spent all ${maxTokens} tokens reasoning, retrying with ${bigger}`);
+        console.error(`[OpenRouter] ${effective} spent all ${maxTokens} tokens reasoning, retrying with ${bigger}`);
         clearTimeout(timeoutId);
-        return callOpenRouter(messages, model, temperature, bigger, optionsOrRetry, timeoutMs, true);
+        return callOpenRouter(messages, model, temperature, bigger, carry, timeoutMs, true);
       }
-      return `[OpenRouter incomplete: ${model} spent the whole ${maxTokens}-token budget on reasoning and returned no answer — lower reasoning_effort or split the problem]`;
+      return `[OpenRouter incomplete: ${effective} spent the whole ${maxTokens}-token budget on reasoning and returned no answer — lower reasoning_effort or split the problem]`;
     }
     // Reasoning models (Kimi K2.6, etc.) may return content in different fields:
     // - message.content: standard final answer
@@ -263,10 +317,18 @@ async function callOpenRouterImpl(
   } catch (error) {
     // Handle abort/timeout
     if (error instanceof Error && error.name === 'AbortError') {
-      return `[OpenRouter timeout: Request exceeded ${effectiveTimeout / 1000}s limit for model ${model}]`;
+      const timeoutMsg = `[OpenRouter timeout: Request exceeded ${effectiveTimeout / 1000}s limit for model ${effective}]`;
+      const hopped = await pinHop(408, timeoutMsg, `timeout after ${effectiveTimeout / 1000}s`);
+      return hopped ?? timeoutMsg;
     }
 
     const errorMsg = error instanceof Error ? error.message : String(error);
+
+    if (overridden) {
+      const hopped = await pinHop(undefined, errorMsg, errorMsg.slice(0, 200));
+      if (hopped !== null) return hopped;
+      return `[OpenRouter error: ${errorMsg}]`;
+    }
 
     // Also catch quota errors from thrown exceptions
     if (!_isRetry && MODEL_FALLBACKS[model] && shouldUseModelFallback(undefined, errorMsg)) {
@@ -274,7 +336,7 @@ async function callOpenRouterImpl(
       console.error(`[OpenRouter] ${model} hit provider quota, falling back to ${fallback}`);
       clearTimeout(timeoutId);
       return withFallbackDisclosure(model, fallback, describeFailure(errorMsg), errorMsg.slice(0, 200),
-        await callOpenRouter(messages, fallback, temperature, maxTokens, { ...options, __retry: true }, timeoutMs));
+        await callOpenRouter(messages, fallback, temperature, maxTokens, { ...options, __retry: true, __effective: fallback }, timeoutMs));
     }
 
     return `[OpenRouter error: ${errorMsg}]`;
