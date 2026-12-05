@@ -220,7 +220,7 @@ async function solveHandler(query: string): Promise<string> {
   try {
     const qwenResult = await callOpenRouter(
       [
-        { role: "system", content: `You are Qwen3-Coder. Debug and solve the code problem. Provide working code.${FORMAT_INSTRUCTION}` },
+        { role: "system", content: `You are a coding assistant. Debug and solve the code problem. Provide working code.${FORMAT_INSTRUCTION}` },
         { role: "user", content: query }
       ],
       OpenRouterModel.QWEN3_CODER,

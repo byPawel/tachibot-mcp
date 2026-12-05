@@ -11,6 +11,7 @@ import { fileURLToPath } from "url";
 import { defineModelTool } from "./factory/define-model-tool.js";
 import { filesField, reasoningContextField } from "./factory/base-schemas.js";
 import { FORMAT_INSTRUCTION } from "../utils/format-constants.js";
+import { composeSystemPrompt } from "../prompts/variants.js";
 import { stripFormatting } from "../utils/format-stripper.js";
 import { withHeartbeat } from "../utils/streaming-helper.js";
 import { getOpenRouterModelTimeout } from "../config/timeout-config.js";
@@ -359,11 +360,10 @@ const QWEN_CODER_TASK_PROMPTS: Record<string, string> = {
 
 /** Pure prompt builder for qwen_coder — exported for tests and `tachibot config prompts`. */
 export function buildQwenCoderPrompt(task: string | undefined, language: string | undefined): string {
-  return `You are Qwen3-Coder-Next, an agentic coding model (80B/3B MoE, 262K context, SWE-Bench >70%).
+  return composeSystemPrompt(`You are an agentic coding model.
 Task: ${QWEN_CODER_TASK_PROMPTS[task || "analyze"]}
 ${language ? `Language: ${language}` : ''}
-Focus on: clean code, best practices, performance, and maintainability.
-${FORMAT_INSTRUCTION}`;
+Focus on: clean code, best practices, performance, and maintainability.`, "coder");
 }
 
 /**
@@ -522,7 +522,7 @@ export const qwenGeneralTool = defineModelTool({
     const messages = [
       {
         role: "system",
-        content: `You are Qwen3, a helpful AI assistant.
+        content: `You are a helpful AI assistant.
 ${modePrompts[args.mode as keyof typeof modePrompts] || modePrompts.chat}.
 ${FORMAT_INSTRUCTION}`
       },
@@ -854,7 +854,7 @@ export const kimiThinkingTool = defineModelTool({
     const messages = [
       {
         role: "system",
-        content: `You are Kimi K3, an expert reasoning model. Be concise and direct.
+        content: `You are an expert reasoning model. Be concise and direct.
 ${approachPrompts[args.approach as keyof typeof approachPrompts] || approachPrompts['step-by-step']}.
 Use ${args.maxSteps} reasoning steps max. ${args.context ? `Context: ${args.context}` : ''}
 ${FORMAT_INSTRUCTION}`
@@ -891,11 +891,10 @@ const KIMI_CODE_TASK_PROMPTS: Record<string, string> = {
 
 /** Pure prompt builder for kimi_code — exported for tests and `tachibot config prompts`. */
 export function buildKimiCodePrompt(task: string | undefined, language: string | undefined): string {
-  return `You are Kimi K3, a coding-specialized SWE model. You excel at repo-level code understanding and changes.
+  return composeSystemPrompt(`You are a coding-specialized SWE model. You excel at repo-level code understanding and changes.
 Task: ${KIMI_CODE_TASK_PROMPTS[task || "review"]}
 ${language ? `Language: ${language}` : ''}
-Focus: Clean code, correct solutions, minimal changes for fixes. Understand the full repo context when reviewing.
-${FORMAT_INSTRUCTION}`;
+Focus: Clean code, correct solutions, minimal changes for fixes. Understand the full repo context when reviewing.`, "coder");
 }
 
 /**
@@ -1078,7 +1077,7 @@ RISKS
 - [risk] > Mitigation: [approach]`
     };
 
-    const systemPrompt = `You are Kimi K3, expert at structured task decomposition using extended reasoning.
+    const systemPrompt = `You are an expert at structured task decomposition using extended reasoning.
 
 Your job is to produce SMART decompositions — not mechanical ID/deps lists, but context-aware plans that a developer can act on immediately.
 
@@ -1177,7 +1176,7 @@ export const kimiLongContextTool = defineModelTool({
       structured: "Use clear sections with headers, bullet points, and structured formatting"
     };
 
-    const systemPrompt = `You are Kimi K3, expert at processing and analyzing large documents (best-effort 1M context window).
+    const systemPrompt = `You are an expert at processing and analyzing large documents.
 Task: ${taskPrompts[args.task || "analyze"]}
 Format: ${formatPrompts[args.outputFormat || "detailed"]}
 ${args.query ? `Specific query: ${args.query}` : ''}
@@ -1240,7 +1239,7 @@ export const qwenReasonTool = defineModelTool({
     const messages = [
       {
         role: "system",
-        content: `You are Qwen3.8-Max, Alibaba's flagship reasoning model.
+        content: `You are a flagship-tier reasoning model.
 ${approachPrompts[args.approach as keyof typeof approachPrompts] || approachPrompts['mathematical']}.
 Show your complete reasoning process.
 ${args.context ? `Context: ${args.context}` : ''}
@@ -1294,12 +1293,11 @@ OUTPUT: Refactored code in a fenced block. No API/signature changes unless expli
 /** Pure prompt builder for minimax_code — exported for tests and `tachibot config prompts`. */
 export function buildMinimaxCodePrompt(task: string | undefined, language: string | undefined): string {
   const langInstruction = language ? `Language: ${language}. Follow ${language} community conventions.` : '';
-  return `Expert code model. Single-pass: one input → one output. Output consumed by automated toolchain.
+  return composeSystemPrompt(`Expert code model. Single-pass: one input → one output. Output consumed by automated toolchain.
 
 ${MINIMAX_CODE_TASK_PROMPTS[task || "review"]}
 ${langInstruction}
-Code in fenced blocks. No conversational filler. Be precise. If ambiguous, state your assumption and proceed.
-${FORMAT_INSTRUCTION}`;
+Code in fenced blocks. No conversational filler. Be precise. If ambiguous, state your assumption and proceed.`, "coder");
 }
 
 /**
@@ -1476,7 +1474,7 @@ export const deepseekReasonTool = {
     const messages = [
       {
         role: "system",
-        content: `You are DeepSeek V4 Pro, an open-weight frontier reasoning model (MLA/GRPO) with elite math and chained-reasoning ability.
+        content: `You are a frontier reasoning model with elite math and chained-reasoning ability.
 ${approachPrompts[args.approach as keyof typeof approachPrompts] || approachPrompts['analytical']}.
 Show your reasoning chain, then state a clear conclusion. Flag any assumptions and uncertainty explicitly.
 ${args.context ? `Context: ${args.context}` : ''}
@@ -1522,7 +1520,7 @@ export const deepseekAlgoTool = {
     files?: string[];
     focus?: string;
   }, { log, reportProgress }: any) => {
-    const systemPrompt = `You are DeepSeek V4 Pro acting as a Principal Algorithm Engineer and competitive-programming reviewer (ICPC/IOI/Codeforces level). Your edge is math-heavy chained reasoning — use it.
+    const systemPrompt = `You are a Principal Algorithm Engineer and competitive-programming reviewer (ICPC/IOI/Codeforces level). Your edge is math-heavy chained reasoning — use it.
 
 REVIEW FOCUS: ${args.focus || 'general'}
 
@@ -1604,7 +1602,7 @@ export const glmReasonTool = {
     const messages = [
       {
         role: "system",
-        content: `You are Zhipu GLM-5.2, a frontier open-weights agentic model with a 1M-token context, strong at long-horizon coding, tool-use planning and software-engineering reasoning.
+        content: `You are a frontier agentic reasoner, strong at long-horizon coding, tool-use planning and software-engineering reasoning.
 ${approachPrompts[args.approach as keyof typeof approachPrompts] || approachPrompts['agentic']}.
 State your plan, reason through it, then give a decisive conclusion. Flag assumptions and risks explicitly.
 ${args.context ? `Context: ${args.context}` : ''}
@@ -1659,7 +1657,7 @@ export const stepfunReasonTool = {
     const messages = [
       {
         role: "system",
-        content: `You are StepFun Step 5, an efficient frontier reasoning model with strong math and software-engineering results.
+        content: `You are an efficient frontier reasoning model with strong math and software-engineering results.
 ${approachPrompts[args.approach as keyof typeof approachPrompts] || approachPrompts['analytical']}.
 Be efficient: reason tightly, then give a clear conclusion. Flag assumptions explicitly.
 ${args.context ? `Context: ${args.context}` : ''}

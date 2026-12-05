@@ -15,6 +15,7 @@ import { validateToolInput } from "../utils/input-validator.js";
 import { tryOpenRouterGateway, isGatewayEnabled } from "../utils/openrouter-gateway.js";
 import { OPENAI_MODELS, OPENAI_REASONING, CURRENT_MODELS, TOOL_DEFAULTS } from "../config/model-constants.js";
 import { FORMAT_INSTRUCTION } from "../utils/format-constants.js";
+import { composeSystemPrompt } from "../prompts/variants.js";
 import { stripFormatting } from "../utils/format-stripper.js";
 import { withHeartbeat } from "../utils/streaming-helper.js";
 import { readFilesIntoContext } from "../utils/file-reader.js";
@@ -527,7 +528,7 @@ export const gpt5ReasonTool = defineModelTool({
     const messages = [
       {
         role: "system",
-        content: `You are GPT-5, the most advanced reasoning model.\n${modePrompts[args.mode as keyof typeof modePrompts] || modePrompts.analytical}.\nProvide step-by-step reasoning with clear explanations.\n${args.context ? `Context: ${args.context}` : ''}\n${FORMAT_INSTRUCTION}`
+        content: `You are an advanced reasoning model.\n${modePrompts[args.mode as keyof typeof modePrompts] || modePrompts.analytical}.\nProvide step-by-step reasoning with clear explanations.\n${args.context ? `Context: ${args.context}` : ''}\n${FORMAT_INSTRUCTION}`
       },
       {
         role: "user",
@@ -565,7 +566,7 @@ export const gpt5MiniReasonTool = defineModelTool({
     const messages = [
       {
         role: "system",
-        content: `You are GPT-5-mini, optimized for efficient reasoning.\n${modePrompts[args.mode as keyof typeof modePrompts] || modePrompts.analytical}.\nProvide clear, step-by-step reasoning.\n${args.context ? `Context: ${args.context}` : ''}\n${FORMAT_INSTRUCTION}`
+        content: `You are a reasoning model optimized for efficiency.\n${modePrompts[args.mode as keyof typeof modePrompts] || modePrompts.analytical}.\nProvide clear, step-by-step reasoning.\n${args.context ? `Context: ${args.context}` : ''}\n${FORMAT_INSTRUCTION}`
       },
       {
         role: "user",
@@ -827,7 +828,10 @@ ${FORMAT_INSTRUCTION}`
  */
 /** Pure prompt builder for openai_search — exported for tests and `tachibot config prompts`. */
 export function buildOpenAISearchPrompt(currentDate: string): string {
-  return `You are a helpful research assistant with real-time web search capability. Today is ${currentDate}. Search the web to provide accurate, up-to-date information with citations. Always include sources.`;
+  return composeSystemPrompt(
+    `You are a helpful research assistant with real-time web search capability. Today is ${currentDate}. Search the web to provide accurate, up-to-date information with citations. Always include sources.`,
+    "search", process.env, undefined, { format: false },
+  );
 }
 
 async function callOpenAIWithSearch(

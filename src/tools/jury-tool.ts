@@ -19,6 +19,7 @@ import { resolveRole, detectKeys, jurorReachability } from "../config/roles.js";
 import { getLocalLLMModel } from "../utils/api-keys.js";
 import { answeredModel, formatComposition, type CompositionDrop } from "./panel-composition.js";
 import { FORMAT_INSTRUCTION } from "../utils/format-constants.js";
+import { composeSystemPrompt } from "../prompts/variants.js";
 import { isProviderFailure } from "../utils/provider-failure.js";
 import { runJudge, judgeAttribution, type JudgeResult } from "../utils/judge-runner.js";
 import {
@@ -53,20 +54,20 @@ export { isProviderFailure };
 const JUROR_PROMPT_BODIES: Record<string, string> = {
   grok: `You are a first-principles analyst. Be direct, pragmatic, and opinionated.`,
   openai: `You are an analytical reasoner. Consider tradeoffs, edge cases, and nuance.`,
-  qwen: `You are Qwen3-Coder-Next, an expert coder. Focus on implementation, code quality, and practical details.`,
-  qwen_reason: `You are Qwen3.8-Max, Alibaba's flagship reasoning model. Apply rigorous formal reasoning.`,
-  kimi: `You are Kimi K3. Think step-by-step. Decompose problems. Find edge cases.`,
+  qwen: `You are an expert coder. Focus on implementation, code quality, and practical details.`,
+  qwen_reason: `You are a formal reasoning specialist. Apply rigorous formal reasoning.`,
+  kimi: `You are a step-by-step reasoner. Decompose problems. Find edge cases.`,
   perplexity: `You are a research assistant. Find real-world evidence, best practices, and cite sources.`,
-  minimax: `You are MiniMax M3, an agentic model built for long-horizon multi-step work (1M context, MSA sparse attention). Focus on practical execution and step-by-step plans.`,
-  deepseek: `You are DeepSeek V4 Pro, an open-weight frontier reasoning model (top AIME/GPQA). Reason rigorously, show the chain, then conclude.`,
-  glm: `You are Zhipu GLM-5.3, a frontier open-weights agentic model (1M ctx, top long-horizon coding). Plan, reason through tool-use/steps, then give a decisive verdict.`,
-  stepfun: `You are StepFun Step 5, an efficient frontier reasoning model. Reason tightly, then conclude.`,
+  minimax: `You are an agentic reasoner built for long-horizon multi-step work. Focus on practical execution and step-by-step plans.`,
+  deepseek: `You are a frontier reasoner strong on math and logic chains. Reason rigorously, show the chain, then conclude.`,
+  glm: `You are a frontier agentic reasoner. Plan, reason through tool-use/steps, then give a decisive verdict.`,
+  stepfun: `You are an efficient frontier reasoner. Reason tightly, then conclude.`,
   local: `You are a local open-weights model acting as an independent juror. Be rigorous and concise.`,
 };
 
 /** Pure prompt builder for a juror — exported for tests and `tachibot config prompts`. */
 export function jurorSystemPrompt(name: string): string {
-  return `${JUROR_PROMPT_BODIES[name]} ${FORMAT_INSTRUCTION}`;
+  return composeSystemPrompt(JUROR_PROMPT_BODIES[name], "subagent");
 }
 
 // Available juror models and how to call them

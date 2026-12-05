@@ -76,7 +76,7 @@ function buildCriticPanel(keys: KeySet): { panel: Panelist[]; notRun: Compositio
       call: (q) =>
         callOpenRouter(
           [
-            { role: "system", content: `You are DeepSeek V4 Pro red-teaming a plan. Attack its logical soundness: ordering, dependencies, unstated preconditions. ${FORMAT_INSTRUCTION}` },
+            { role: "system", content: `You are red-teaming a plan. Attack its logical soundness: ordering, dependencies, unstated preconditions. ${FORMAT_INSTRUCTION}` },
             { role: "user", content: q },
           ],
           OpenRouterModel.DEEPSEEK_V4_PRO,

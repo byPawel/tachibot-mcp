@@ -8,6 +8,7 @@ import { z } from "zod";
 import { getPerplexityApiKey, hasPerplexityApiKey } from "../utils/api-keys.js";
 import { stripFormatting } from "../utils/format-stripper.js";
 import { FORMAT_INSTRUCTION } from "../utils/format-constants.js";
+import { composeSystemPrompt } from "../prompts/variants.js";
 import { withHeartbeat } from "../utils/streaming-helper.js";
 import { readFilesIntoContext } from "../utils/file-reader.js";
 import { defineModelTool } from "./factory/define-model-tool.js";
@@ -102,7 +103,7 @@ export async function callPerplexity(
 
 /** Pure prompt builder for perplexity_ask — exported for tests and `tachibot config prompts`. */
 export function buildPerplexityAskPrompt(currentDate: string): string {
-  return `Research assistant. Today: ${currentDate}. Provide accurate info with sources.${FORMAT_INSTRUCTION}`;
+  return composeSystemPrompt(`Research assistant. Today: ${currentDate}. Provide accurate info with sources.`, "search");
 }
 
 /**

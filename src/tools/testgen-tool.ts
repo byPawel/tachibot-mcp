@@ -19,7 +19,7 @@ export function buildTestgenPrompt(args: {
   existingTests?: string;
 }): { system: string; user: string } {
   const coverage = args.coverage || "all";
-  const system = `You are Qwen3-Coder-Next, an expert test engineer. Generate RUNNABLE tests for the code provided.
+  const system = `You are an expert test engineer. Generate RUNNABLE tests for the code provided.
 
 PROCESS (in order):
 1. Identify the testing framework: ${args.framework || "infer it from the code/imports; state your inference"}.

@@ -10,6 +10,7 @@ import { buildPerplexityAskPrompt } from "../tools/perplexity-tools.js";
 import { buildOpenAISearchPrompt } from "../tools/openai-tools.js";
 import { buildGeminiSearchPrompt } from "../tools/gemini-tools.js";
 import { buildQwenCoderPrompt, buildKimiCodePrompt, buildMinimaxCodePrompt } from "../tools/openrouter-tools.js";
+import type { PromptRole } from "./variants.js";
 import { JUROR_REGISTRY, jurorSystemPrompt } from "../tools/jury-tool.js";
 
 const PLACEHOLDER_QUERY = "<query>";
@@ -26,3 +27,11 @@ export const PROMPT_BUILDERS: Record<string, () => string> = {
   minimax_code: () => buildMinimaxCodePrompt(undefined, undefined),
   ...Object.fromEntries(Object.keys(JUROR_REGISTRY).map((name) => [`jury:${name}`, () => jurorSystemPrompt(name)])),
 };
+
+/** Which prompt role (style preset family) each builder's tool uses. */
+export const PROMPT_ROLE_OF: Record<string, PromptRole> = Object.fromEntries(
+  Object.keys(PROMPT_BUILDERS).map((k) => [
+    k,
+    k.startsWith("jury:") ? "subagent" : ["qwen_coder", "kimi_code", "minimax_code"].includes(k) ? "coder" : "search",
+  ]),
+) as Record<string, PromptRole>;

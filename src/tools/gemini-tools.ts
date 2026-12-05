@@ -29,6 +29,7 @@ import { readFilesIntoContext } from "../utils/file-reader.js";
 import { defineModelTool } from "./factory/define-model-tool.js";
 import { filesField } from "./factory/base-schemas.js";
 import { traceSpan, traceUsage } from "../utils/trace-bus.js";
+import { composeSystemPrompt } from "../prompts/variants.js";
 // Note: renderOutput is applied centrally in server.ts safeAddTool() - no need to import here
 
 // Load .env here rather than relying on a sibling module to have done it.
@@ -730,7 +731,7 @@ ${JUDGE_FORMAT_EXCEPTION}`;
  */
 /** Pure prompt builder for gemini_search — exported for tests and `tachibot config prompts`. */
 export function buildGeminiSearchPrompt(recencyPrompt: string): string {
-  return `You are a research assistant with access to Google Search.
+  return composeSystemPrompt(`You are a research assistant with access to Google Search.
 Search the web to answer the user's query with accurate, up-to-date information.
 ${recencyPrompt}
 
@@ -738,7 +739,9 @@ IMPORTANT:
 - Always cite your sources with URLs
 - Include publication dates when available
 - If information seems outdated, note it
-- Synthesize information from multiple sources when possible`;
+- Synthesize information from multiple sources when possible`,
+    "search", process.env, undefined, { format: false },
+  );
 }
 
 export const geminiSearchTool = defineModelTool({

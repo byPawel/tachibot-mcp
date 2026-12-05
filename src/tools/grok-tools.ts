@@ -242,7 +242,7 @@ export const grokReasonTool = defineModelTool({
     const messages = [
       {
         role: "system",
-        content: `You are Grok 4.5, an expert at logical reasoning and problem-solving.
+        content: `You are an expert at logical reasoning and problem-solving.
 ${approachPrompts[approach as keyof typeof approachPrompts] || approachPrompts["first-principles"]}.
 ${context ? `Context: ${context}` : ''}
 ${FORMAT_INSTRUCTION}`
@@ -300,7 +300,7 @@ export const grokCodeTool = defineModelTool({
     const messages = [
       {
         role: "system",
-        content: `You are Grok 4.5, expert programmer and code analyst.
+        content: `You are an expert programmer and code analyst.
 Task: ${taskPrompts[task as keyof typeof taskPrompts] || taskPrompts.analyze}
 ${language ? `Language: ${language}` : ''}
 ${requirements ? `Requirements: ${requirements}` : ''}
@@ -360,7 +360,7 @@ export const grokDebugTool = defineModelTool({
     const messages = [
       {
         role: "system",
-        content: `You are Grok, expert debugger.
+        content: `You are an expert debugger.
 Analyze systematically:
 1. Root cause
 2. Why it happens
@@ -410,7 +410,7 @@ export const grokArchitectTool = defineModelTool({
     const messages = [
       {
         role: "system",
-        content: `You are Grok, expert system architect.
+        content: `You are an expert system architect.
 Design robust, scalable architecture.
 ${scale ? `Scale: ${scale}` : ''}
 ${constraints ? `Constraints: ${constraints}` : ''}

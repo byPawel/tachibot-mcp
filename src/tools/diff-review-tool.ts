@@ -82,7 +82,7 @@ function buildPanel(keys: KeySet): { panel: Panelist[]; notRun: CompositionDrop[
       call: (q) =>
         callOpenRouter(
           [
-            { role: "system", content: `You are Kimi K3, an SWE-specialized reviewer. Hunt regressions and missed edge cases in diffs. ${FORMAT_INSTRUCTION}` },
+            { role: "system", content: `You are an SWE-specialized reviewer. Hunt regressions and missed edge cases in diffs. ${FORMAT_INSTRUCTION}` },
             { role: "user", content: q },
           ],
           OpenRouterModel.KIMI_K3,
@@ -97,7 +97,7 @@ function buildPanel(keys: KeySet): { panel: Panelist[]; notRun: CompositionDrop[
       call: (q) =>
         callOpenRouter(
           [
-            { role: "system", content: `You are DeepSeek V4 Pro reviewing a diff. Rigorously verify correctness of the new logic and security of new data flows. ${FORMAT_INSTRUCTION}` },
+            { role: "system", content: `You are reviewing a diff. Rigorously verify correctness of the new logic and security of new data flows. ${FORMAT_INSTRUCTION}` },
             { role: "user", content: q },
           ],
           OpenRouterModel.DEEPSEEK_V4_PRO,

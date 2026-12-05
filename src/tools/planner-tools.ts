@@ -690,7 +690,7 @@ TASK: ${task}
 ${context ? `CONTEXT: ${context}` : ""}
 
 CODE ANALYSIS: ${distilledPrior("analyze_qwen", prior) || "N/A"}
-KIMI'S ANALYSIS: ${distilledPrior("analyze_kimi", prior) || "N/A"}
+STEP-BY-STEP ANALYSIS: ${distilledPrior("analyze_kimi", prior) || "N/A"}
 
 Argue the TOP 5 reasons this approach is correct:
 1. Why this is the RIGHT architecture/design
@@ -717,7 +717,7 @@ ${DISTILL_SUFFIX}`,
 TASK: ${task}
 ${context ? `CONTEXT: ${context}` : ""}
 
-PRO ARGUMENTS (Grok):
+PRO ARGUMENTS:
 ${distilledPrior("debate_pro", prior) || "N/A"}
 
 CODE ANALYSIS: ${distilledPrior("analyze_qwen", prior) || "N/A"}
@@ -753,7 +753,7 @@ TASK: ${task}
 ${answers ? `USER CLARIFICATIONS:\n${answers}` : ""}
 
 CODE ANALYSIS: ${distilledPrior("analyze_qwen", prior) || "N/A"}
-KIMI ANALYSIS: ${distilledPrior("analyze_kimi", prior) || "N/A"}
+STEP-BY-STEP ANALYSIS: ${distilledPrior("analyze_kimi", prior) || "N/A"}
 ${prior.debate_con ? `
 DEBATE SYNTHESIS (key tensions to address):
 ${distilledPrior("debate_con", prior)}` : ""}
@@ -831,10 +831,10 @@ ${DISTILL_SUFFIX}`,
 TASK: ${task}
 ${context ? `CONTEXT: ${context}` : ""}
 
-KIMI'S UX FLOW ANALYSIS:
+UX FLOW ANALYSIS:
 ${distilledPrior("ux_analyze", prior) || "N/A"}
 
-GPT'S TECHNICAL CRITIQUE:
+TECHNICAL CRITIQUE:
 ${distilledPrior("critique", prior) || "N/A"}
 
 Score each UX dimension /10 with specific findings:
@@ -922,7 +922,7 @@ ${answers ? `USER REQUIREMENTS:\n${answers}` : ""}
 
 ANALYSES:
 - Code analysis: ${distilledPrior("analyze_qwen", prior) || "N/A"}
-- Kimi: ${distilledPrior("analyze_kimi", prior) || "N/A"}
+- Step-by-step analysis: ${distilledPrior("analyze_kimi", prior) || "N/A"}
 ${prior.decompose_kimi ? `\nTASK DECOMPOSITION (subtasks + dependencies):\n${truncateSmart(prior.decompose_kimi, PRIOR_CONTEXT_LIMIT_SYNTHESIS)}` : ""}
 
 CRITIQUE (holes found):
@@ -955,10 +955,10 @@ TASK: ${task}
 ${context ? `CONTEXT: ${context}` : ""}
 ${answers ? `USER REQUIREMENTS:\n${answers}` : ""}
 
-QWEN'S DRAFT PLAN:
+DRAFT PLAN:
 ${prior.judge_draft || "N/A"}
 
-GPT'S PRE-MORTEM + CRITIQUE:
+PRE-MORTEM + CRITIQUE:
 ${truncateSmart(prior.critique, PRIOR_CONTEXT_LIMIT_SYNTHESIS) || "N/A"}
 ${prior.decompose_kimi ? `\nTASK DECOMPOSITION (subtasks + dependencies):\n${truncateSmart(prior.decompose_kimi, PRIOR_CONTEXT_LIMIT_SYNTHESIS)}` : ""}
 ${prior.ux_judge ? `\nUX ASSESSMENT:\n${truncateSmart(prior.ux_judge, PRIOR_CONTEXT_LIMIT_SYNTHESIS)}` : ""}
@@ -1867,7 +1867,7 @@ VERDICT: ON_TRACK, AMEND_PLAN (with proposal), or WRONG_APPROACH`;
         lines.push("```json");
         lines.push(JSON.stringify({
           tool: "gemini_analyze_text",
-          params: { text: finalPrompt + "\n\nNote: GPT already reviewed this. Provide your INDEPENDENT assessment — do NOT defer to GPT's verdict." },
+          params: { text: finalPrompt + "\n\nNote: a prior reviewer already reviewed this. Provide your INDEPENDENT assessment — do NOT defer to the prior verdict." },
         }, null, 2));
         lines.push("```");
         lines.push("");
