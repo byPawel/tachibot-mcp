@@ -1,3 +1,9 @@
+# Weekly model catalog check. Keeps one GitHub issue (label model-watch, opened by
+# the workflow's bot) up to date: exit 2 creates/updates it, exit 0 closes it,
+# exit 1 fails the run and leaves the issue alone.
+# Notes: scheduled runs only fire from the default branch, and GitHub disables
+# schedules after 60 days without repository activity (re-enable in the Actions
+# tab). Run it by hand with workflow_dispatch. The check needs no API key.
 name: Model watch
 
 on:
@@ -51,13 +57,19 @@ jobs:
       if: steps.check.outputs.code != '0' && steps.check.outputs.code != '2'
       run: |
         echo "models --refresh --exit-code exited with ${{ steps.check.outputs.code }}; leaving the issue untouched." >&2
+        echo "--- stdout ---" >&2
+        cat report.md >&2
         exit 1
 
     - name: Create or update the model-watch issue
       if: steps.check.outputs.code == '2'
       run: |
-        gh label create model-watch --color BFD4F2 --description "Weekly model catalog check" 2>/dev/null || true
-        number=$(gh issue list --label model-watch --state open --limit 1 --json number --jq '.[0].number // empty')
+        if [ ! -s report.md ]; then
+          echo "report.md is empty; refusing to create or blank the issue." >&2
+          exit 1
+        fi
+        gh label create model-watch --force --color BFD4F2 --description "Weekly model catalog check"
+        number=$(gh issue list --label model-watch --author "app/github-actions" --state open --limit 1 --json number --jq '.[0].number // empty')
         if [ -n "$number" ]; then
           gh issue edit "$number" --body-file report.md
         else
@@ -67,7 +79,6 @@ jobs:
     - name: Close the model-watch issue when the check is clean
       if: steps.check.outputs.code == '0'
       run: |
-        number=$(gh issue list --label model-watch --state open --limit 1 --json number --jq '.[0].number // empty')
-        if [ -n "$number" ]; then
+        for number in $(gh issue list --label model-watch --author "app/github-actions" --state open --limit 100 --json number --jq '.[].number'); do
           gh issue close "$number" --comment "Model watch: the latest check is clean (no candidates or warnings)."
-        fi
+        done
