@@ -23,7 +23,9 @@ import {
 import { getActiveProfile, getProfileSource } from "../utils/tool-config.js";
 import { toolRouter } from "./tool-router.js";
 import { PROVIDER_GROUPS, PANEL_TOOLS } from "./provider-catalog.js";
-import { canRunPanel } from "../config/roles.js";
+import { canRunPanel, ROLES } from "../config/roles.js";
+import { describeCandidate, findCandidates, findWarnings } from "../models/catalog.js";
+import { readCatalogCache } from "../models/catalog-cache.js";
 
 const RULE = "─".repeat(48);
 
@@ -48,6 +50,19 @@ function renderPanels(): string {
       ? `  ✓ ${p} (judge: ${c.judge}; ${c.participants.length} participant${c.participants.length === 1 ? "" : "s"})`
       : `  ✗ ${p} not registered: ${c.reason}`;
   }).join("\n");
+}
+
+/** MODEL FRESHNESS: from the on-disk cache only; doctor never touches the network. */
+function renderModelFreshness(): string {
+  const cache = readCatalogCache();
+  if (!cache) return "  No cache yet — run: tachibot models";
+  const lines = [`  Listing cache age: ${cache.ageHours.toFixed(1)} h (fetched ${cache.fetchedAt.slice(0, 10)})`];
+  const candidates = findCandidates(ROLES, cache.models);
+  const warnings = findWarnings(ROLES, cache.models);
+  for (const c of candidates) lines.push(`  ${describeCandidate(c)}`);
+  for (const w of warnings) lines.push(`  ${w.roleId}: ${w.detail}`);
+  if (candidates.length === 0 && warnings.length === 0) lines.push("  Every pin is listed; no newer candidate.");
+  return lines.join("\n");
 }
 
 /**
@@ -156,6 +171,10 @@ export const doctorTool = defineModelTool({
       "PANEL TOOLS",
       RULE,
       renderPanels(),
+      "",
+      "MODEL FRESHNESS",
+      RULE,
+      renderModelFreshness(),
       "",
       "ACTIVE PROFILE",
       RULE,

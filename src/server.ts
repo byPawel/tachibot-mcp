@@ -14,6 +14,9 @@ if (process.argv[2] === "init") {
   const { runConfigCli } = await import("./cli/config.js");
   await runConfigCli(process.argv.slice(3));
   process.exit(process.exitCode ?? 0);
+} else if (process.argv[2] === "models") {
+  const { runModelsCli } = await import("./cli/models.js");
+  process.exit(await runModelsCli(process.argv.slice(3)));
 } else {
   // Provider lock: guard fetch BEFORE server-main's static imports run their side effects.
   // (A lock set only in .env is picked up later, by initializeServer in server-main.)

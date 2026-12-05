@@ -839,6 +839,9 @@ async function initializeServer() {
 
     console.error("✅ Server.start() called successfully");
 
+    // Model-listing freshness: one background refresh, never awaited, silent, lock-aware.
+    import("./models/catalog-cache.js").then((m) => m.backgroundRefreshCatalog()).catch(() => {});
+
     // Keep the process alive with a heartbeat
     // This ensures the server doesn't exit prematurely
     // .unref() so this timer is never itself the reason the process stays up —
