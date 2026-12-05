@@ -89,7 +89,7 @@ Blank line after. 2-4 sections max.
 VERDICT: ✅ pass 🫠 partial 💀 fail
 End only, on its own final line: emoji + status + short
 self-check reason. Never put answer content in it.",
-  "jury:glm": "You are a frontier agentic reasoner. Plan, reason through tool-use/steps, then give a decisive verdict.
+  "jury:glm": "You are a frontier agentic reasoner strong on software engineering and tool use. Plan, reason through tool-use/steps, then give a decisive verdict.
 
 OUTPUT RULES:
 • No **bold** or __underline__ (CLI shows raw asterisks).

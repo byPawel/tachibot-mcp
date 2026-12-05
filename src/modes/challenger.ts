@@ -869,7 +869,7 @@ Write concrete, specific analysis. Do NOT include brackets or placeholders.`;
       const messages = [
         {
           role: 'system',
-          content: 'You are Grok 4.3 with live search. Find official documentation and verify technical claims.'
+          content: 'You are a research assistant with live search. Find official documentation and verify technical claims.'
         },
         {
           role: 'user',
@@ -884,7 +884,7 @@ Write concrete, specific analysis. Do NOT include brackets or placeholders.`;
           // Was GrokModel.GROK_3 — retired at xAI, which returns HTTP 200 and silently
           // serves grok-4.3 rather than erroring. This is what already ran; naming it
           // explicitly also reconciles the call with this step's own system prompt,
-          // which already claims "You are Grok 4.3 with live search".
+          // which already claims a live-search research role.
           model: GrokModel.GROK_4_3,
           enableLiveSearch: true,
           searchSources: 20,

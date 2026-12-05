@@ -1,4 +1,6 @@
-import { describe, test, expect, afterEach } from "@jest/globals";
+import { describe, test, expect, afterEach, beforeAll, afterAll } from "@jest/globals";
+import os from "node:os";
+import path from "node:path";
 import { EMPTY_USER_CONFIG } from "../../src/config/user-config.js";
 import { FORMAT_INSTRUCTION } from "../../src/utils/format-constants.js";
 
@@ -56,6 +58,26 @@ describe("resolvePromptVariant", () => {
 });
 
 describe("rendered system prompts", () => {
+  // Never read the developer's real config: point at a file that does not exist.
+  let savedConfigFile: string | undefined;
+  beforeAll(() => {
+    savedConfigFile = process.env.TACHI_CONFIG_FILE;
+    process.env.TACHI_CONFIG_FILE = path.join(os.tmpdir(), `prompts-test-${process.pid}-missing`, "config.json");
+  });
+  afterAll(() => {
+    if (savedConfigFile === undefined) delete process.env.TACHI_CONFIG_FILE;
+    else process.env.TACHI_CONFIG_FILE = savedConfigFile;
+  });
+
+  test("coder: patch never unconditionally overrides an output shape", () => {
+    const patch = PROMPT_VARIANTS.coder.find((v) => v.id === "patch")!;
+    expect(patch.text).not.toMatch(/^Return a minimal patch/);
+    process.env.TACHI_PROMPT_CODER = "patch";
+    const p = PROMPT_BUILDERS.minimax_code();
+    expect(p).toContain("[CRITICAL|WARNING|INFO]");
+    expect(p).toContain("keep the required output format");
+  });
+
   const render = () => Object.fromEntries(Object.entries(PROMPT_BUILDERS).map(([k, f]) => [k, f()]));
   const KEYS = ["TACHI_PROMPT_SEARCH", "TACHI_PROMPT_CODER", "TACHI_PROMPT_SUBAGENT"];
   const saved = Object.fromEntries(KEYS.map((k) => [k, process.env[k]]));

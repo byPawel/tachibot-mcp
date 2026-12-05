@@ -20,17 +20,17 @@ export const PROMPT_VARIANTS: Record<PromptRole, readonly PromptVariant[]> = {
   search: [
     { id: "default", label: "Default", text: "" },
     { id: "cited", label: "Cited", text: "Give every claim an inline source link and its publication date. Say so when sources disagree." },
-    { id: "deep", label: "Deep", text: "Cover background, current state and open questions. Group findings by theme and end with what is still unknown." },
-    { id: "brief", label: "Brief", text: "Answer in at most six lines, most important fact first, one source per line." },
+    { id: "deep", label: "Deep", text: "Where the required output format allows, cover background, current state and open questions, and say what is still unknown." },
+    { id: "brief", label: "Brief", text: "Be as short as the required output format allows." },
   ],
   coder: [
     { id: "default", label: "Default", text: "" },
-    { id: "patch", label: "Patch", text: "Return a minimal patch. Do not restate unchanged code." },
-    { id: "explain", label: "Explain", text: "Explain the approach before the code and the trade-offs after it." },
+    { id: "patch", label: "Patch", text: "When the task is to write or change code, return a minimal patch and do not restate unchanged code. For review, explanation or analysis tasks keep the required output format." },
+    { id: "explain", label: "Explain", text: "Where the required output format allows, briefly explain the approach and the trade-offs." },
   ],
   subagent: [
     { id: "default", label: "Default", text: "" },
-    { id: "skeptic", label: "Skeptic", text: "Start by naming the strongest reason the obvious answer is wrong." },
+    { id: "skeptic", label: "Skeptic", text: "Consider the strongest reason the obvious answer is wrong before settling on your answer." },
   ],
 };
 

@@ -50,8 +50,11 @@ const JUROR_MAX_TOKENS = 8000;
 // judge runner can share it without importing this module (which would be a cycle).
 export { isProviderFailure };
 
+/** Every juror key; a juror without a prompt body (or registry entry) is a compile error. */
+type JurorName = "grok" | "openai" | "qwen" | "qwen_reason" | "kimi" | "perplexity" | "minimax" | "deepseek" | "glm" | "stepfun" | "local";
+
 /** System prompt text per juror (before the shared format block). Each juror keeps a distinct brief. */
-const JUROR_PROMPT_BODIES: Record<string, string> = {
+const JUROR_PROMPT_BODIES: Record<JurorName, string> = {
   grok: `You are a first-principles analyst. Be direct, pragmatic, and opinionated.`,
   openai: `You are an analytical reasoner. Consider tradeoffs, edge cases, and nuance.`,
   qwen: `You are an expert coder. Focus on implementation, code quality, and practical details.`,
@@ -60,24 +63,26 @@ const JUROR_PROMPT_BODIES: Record<string, string> = {
   perplexity: `You are a research assistant. Find real-world evidence, best practices, and cite sources.`,
   minimax: `You are an agentic reasoner built for long-horizon multi-step work. Focus on practical execution and step-by-step plans.`,
   deepseek: `You are a frontier reasoner strong on math and logic chains. Reason rigorously, show the chain, then conclude.`,
-  glm: `You are a frontier agentic reasoner. Plan, reason through tool-use/steps, then give a decisive verdict.`,
+  glm: `You are a frontier agentic reasoner strong on software engineering and tool use. Plan, reason through tool-use/steps, then give a decisive verdict.`,
   stepfun: `You are an efficient frontier reasoner. Reason tightly, then conclude.`,
   local: `You are a local open-weights model acting as an independent juror. Be rigorous and concise.`,
 };
 
 /** Pure prompt builder for a juror — exported for tests and `tachibot config prompts`. */
 export function jurorSystemPrompt(name: string): string {
-  return composeSystemPrompt(JUROR_PROMPT_BODIES[name], "subagent");
+  return composeSystemPrompt(JUROR_PROMPT_BODIES[name as JurorName], "subagent");
 }
 
 // Available juror models and how to call them
-export const JUROR_REGISTRY: Record<string, {
+interface JurorEntry {
   label: string;
   role: string;
   /** Model id this juror sends (shown in the composition line; a degraded banner overrides it). */
   model: () => string;
   call: (question: string) => Promise<string>;
-}> = {
+}
+
+const JUROR_ENTRIES: Record<JurorName, JurorEntry> = {
   grok: {
     label: "Grok (First Principles)",
     role: "Analyze from first principles. Be direct and opinionated. Cut through assumptions.",
@@ -193,6 +198,8 @@ export const JUROR_REGISTRY: Record<string, {
     ], { temperature: 0.5, maxTokens: 4000 }),
   },
 };
+
+export const JUROR_REGISTRY: Record<string, JurorEntry> = JUROR_ENTRIES;
 
 // Legacy juror names accepted for back-compat. 'hermes' was a persona variant
 // of the local juror (same weights, different costume) — panels that request it
