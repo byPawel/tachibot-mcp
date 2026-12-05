@@ -15,6 +15,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as yaml from 'yaml';
 import { isToolEnabled } from '../utils/tool-config.js';
+import { withConfigSnapshot } from '../config/user-config.js';
 // INK DISABLED - Using plain text to save tokens
 // import {
 //   renderWorkflowResult,
@@ -742,7 +743,10 @@ Use continue_workflow to execute the next step.`;
       if (!isToolEnabled(tool.name)) {
         return; // Skip disabled tools
       }
-      server.addTool(tool as any);
+      // Same one-snapshot-per-call rule as safeAddTool in server-main.ts (these tools
+      // register directly on FastMCP, so they would otherwise escape it).
+      const run = (tool as any).execute as (...a: any[]) => Promise<any>;
+      server.addTool({ ...(tool as any), execute: (...a: any[]) => withConfigSnapshot(() => run(...a)) });
     } catch (error) {
       console.error(`Failed to register tool ${tool.name}:`, error);
     }

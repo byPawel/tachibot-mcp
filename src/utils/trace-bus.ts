@@ -14,7 +14,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 export type SpanKind = 'tool' | 'model';
 
 export interface TraceEvent {
-  type: 'span.start' | 'span.end' | 'thought' | 'usage';
+  type: 'span.start' | 'span.end' | 'thought' | 'usage' | 'swap';
   id: string;
   parentId?: string;
   kind?: SpanKind;
@@ -28,6 +28,10 @@ export interface TraceEvent {
   error?: string;
   /** span.end on a model span: model that actually answered when a fallback fired */
   degradedTo?: string;
+  /** swap: the id actually sent after a runtime model/transport swap, why, and which attempt it was */
+  sentModel?: string;
+  reason?: string;
+  attempt?: number;
   /** thought */
   thoughtNumber?: number;
   model?: string;
@@ -177,5 +181,17 @@ export function traceThought(thoughtNumber: number, content: string, model?: str
     type: 'thought', id: `t${++seq}`, parentId: context.getStore(), name: `thought ${thoughtNumber}`,
     ts: Date.now(), thoughtNumber, model, input: preview(content),
     output: modelResponse === undefined ? undefined : preview(modelResponse),
+  });
+}
+
+/**
+ * A runtime model or transport swap (pin hop, judge escalation, gateway -> direct):
+ * `{ sentModel, reason, attempt }` attached to whatever span is current. No-op when off.
+ */
+export function traceSwap(sentModel: string, reason: string, attempt: number): void {
+  if (!isTraceEnabled()) return;
+  emit({
+    type: 'swap', id: `w${++seq}`, parentId: context.getStore(), name: `swap -> ${sentModel}`,
+    ts: Date.now(), sentModel, reason: preview(reason), attempt,
   });
 }

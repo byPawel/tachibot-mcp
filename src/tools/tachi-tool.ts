@@ -21,7 +21,9 @@ import { callGrok } from "./grok-tools.js";
 import { callGrokEnhanced, GrokModel } from "./grok-enhanced.js";
 import { callPerplexity } from "./perplexity-tools.js";
 import { callOpenRouter, OpenRouterModel } from "./openrouter-tools.js";
-import { callOpenAI, isOpenAIAvailable } from "./openai-tools.js";
+import { callOpenAI, isOpenAIAvailable, openaiSearchTool } from "./openai-tools.js";
+import { searchProviderChain } from "../config/roles.js";
+import { isProviderFailure } from "../utils/provider-failure.js";
 import { OPENAI_MODELS } from "../config/model-constants.js";
 import { FORMAT_INSTRUCTION } from "../utils/format-constants.js";
 import { stripFormatting } from "../utils/format-stripper.js";
@@ -147,44 +149,64 @@ const getModeIcon = (mode: Mode): string => ({
 
 
 /**
- * Research Mode: Web search + synthesis
- * Uses Grok search (live web) → Perplexity fallback
+ * Research Mode: Web search + synthesis.
+ * Tries the `search` role's provider first, then the remaining usable ones in the selector's
+ * order. Advances on a thrown error and on a returned provider-failure string.
  */
 async function researchHandler(query: string): Promise<string> {
-  try {
-    // Use Grok search with live web access (recency: week for fresh results)
-    const messages = [
-      {
-        role: "system",
-        content: `You are a research assistant with live web search. Search for: "${query}".
-Focus on recent, accurate information. Provide sources.${FORMAT_INSTRUCTION}`
-      },
-      { role: "user", content: query }
-    ];
-
-    const result = await callGrokEnhanced(messages, {
-      model: GrokModel.GROK_4_20_REASONING,
-      enableLiveSearch: true,
-      searchSources: 20,
-      temperature: 0.3,
-      maxTokens: 4000
-    });
-
-    return result.content;
-  } catch (error) {
-    // Fallback to Perplexity
-    try {
-      const messages = [{ role: "user", content: query }];
-      return await callPerplexity(messages);
-    } catch {
-      // Final fallback to Gemini
-      return await callGemini(
-        query,
-        undefined,
-        `You are a research assistant. Provide comprehensive, well-sourced information.${FORMAT_INSTRUCTION}`
-      );
-    }
+  const chain = searchProviderChain();
+  if (chain.length === 0) {
+    return "[No search provider configured. Set PERPLEXITY_API_KEY, GROK_API_KEY, OPENAI_API_KEY or GOOGLE_API_KEY, or run `doctor`.]";
   }
+
+  const attempt = async (provider: string): Promise<string> => {
+    switch (provider) {
+      case "grok": {
+        // Live web access (recency: week for fresh results)
+        const result = await callGrokEnhanced(
+          [
+            {
+              role: "system",
+              content: `You are a research assistant with live web search. Search for: "${query}".
+Focus on recent, accurate information. Provide sources.${FORMAT_INSTRUCTION}`
+            },
+            { role: "user", content: query }
+          ],
+          {
+            model: GrokModel.GROK_4_20_REASONING,
+            enableLiveSearch: true,
+            searchSources: 20,
+            temperature: 0.3,
+            maxTokens: 4000
+          }
+        );
+        return result.content;
+      }
+      case "perplexity":
+        return await callPerplexity([{ role: "user", content: query }]);
+      case "openai":
+        return String(await openaiSearchTool.execute({ query, searchContextSize: "medium" }, { log: () => {} }));
+      default:
+        return await callGemini(
+          query,
+          undefined,
+          `You are a research assistant. Provide comprehensive, well-sourced information.${FORMAT_INSTRUCTION}`
+        );
+    }
+  };
+
+  let lastFailure = "";
+  for (const provider of chain) {
+    try {
+      const out = await attempt(provider);
+      if (!isProviderFailure(out)) return out;
+      lastFailure = out;
+    } catch (error) {
+      lastFailure = `[${provider} search failed: ${error instanceof Error ? error.message : String(error)}]`;
+    }
+    console.error(`[tachi research] ${provider} failed, trying the next search provider`);
+  }
+  return lastFailure;
 }
 
 /**

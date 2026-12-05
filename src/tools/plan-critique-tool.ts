@@ -3,18 +3,18 @@
  * hand-written, planner_maker output, a design doc). planner_maker BUILDS
  * plans and planner_runner EXECUTES them; nothing critiques a plan you
  * already hold. Panel of diverse critics + judge synthesis, pre-mortem first.
- * Judge escalates Gemini -> gpt-5.6-sol -> raw critiques (utils/judge-runner.ts).
- * NOTE: still REGISTERED behind a Gemini key (registry.ts:148); relaxing that gate
- * to (Gemini OR OpenAI) is a follow-up.
+ * Judge follows the `judge` role (effective provider first, the other second, then raw
+ * critiques; utils/judge-runner.ts). Registered by capability (canRunPanel), not by a Gemini key.
  */
 import { z } from "zod";
 import { defineModelTool } from "./factory/define-model-tool.js";
-import { callOpenRouter, OpenRouterModel } from "./openrouter-tools.js";
-import { callGrok } from "./grok-tools.js";
+import { callOpenRouter, OpenRouterModel, effectiveOpenRouterModel } from "./openrouter-tools.js";
+import { callGrok, GrokModel } from "./grok-tools.js";
 import { callOpenAI } from "./openai-tools.js";
 import { runJudge, judgeAttribution, type JudgeResult } from "../utils/judge-runner.js";
 import { OPENAI_MODELS } from "../config/model-constants.js";
-import { hasGrokApiKey, hasOpenAIApiKey, hasOpenRouterApiKey } from "../utils/api-keys.js";
+import { detectKeys, providerReachability, type KeySet } from "../config/roles.js";
+import { formatComposition, type CompositionDrop } from "./panel-composition.js";
 import { readFilesIntoContext } from "../utils/file-reader.js";
 import { FORMAT_INSTRUCTION } from "../utils/format-constants.js";
 import { withHeartbeat } from "../utils/streaming-helper.js";
@@ -63,12 +63,16 @@ ${args.plan}
 ${body}`;
 }
 
-function buildCriticPanel(): Panelist[] {
+function buildCriticPanel(keys: KeySet): { panel: Panelist[]; notRun: CompositionDrop[] } {
   const panel: Panelist[] = [];
-  if (hasOpenRouterApiKey()) {
+  const notRun: CompositionDrop[] = [];
+  const router = providerReachability("openrouter", keys);
+  if (!router.ok) notRun.push({ name: "DeepSeek V4 Pro", reason: router.reason! });
+  else {
     panel.push({
       key: "deepseek",
       label: "DeepSeek V4 Pro (logical soundness)",
+      model: effectiveOpenRouterModel(OpenRouterModel.DEEPSEEK_V4_PRO).id,
       call: (q) =>
         callOpenRouter(
           [
@@ -81,10 +85,13 @@ function buildCriticPanel(): Panelist[] {
         ),
     });
   }
-  if (hasGrokApiKey()) {
+  const grok = providerReachability("grok", keys);
+  if (!grok.ok) notRun.push({ name: "Grok", reason: grok.reason! });
+  else {
     panel.push({
       key: "grok",
       label: "Grok (operational reality)",
+      model: GrokModel.GROK_4_7,
       call: (q) =>
         callGrok(
           [
@@ -97,10 +104,13 @@ function buildCriticPanel(): Panelist[] {
         ),
     });
   }
-  if (hasOpenAIApiKey()) {
+  const gpt = providerReachability("openai", keys);
+  if (!gpt.ok) notRun.push({ name: "GPT-6 Astra", reason: gpt.reason! });
+  else {
     panel.push({
       key: "gpt",
       label: "GPT-6 Astra (edge cases & scope)",
+      model: OPENAI_MODELS.DEFAULT,
       call: (q) =>
         callOpenAI(
           [
@@ -114,7 +124,7 @@ function buildCriticPanel(): Panelist[] {
         ),
     });
   }
-  return panel;
+  return { panel, notRun };
 }
 
 export const planCritiqueTool = defineModelTool({
@@ -131,9 +141,9 @@ export const planCritiqueTool = defineModelTool({
     if (!args.plan?.trim()) {
       return "Error: 'plan' is required — paste the plan you want red-teamed.";
     }
-    const panel = buildCriticPanel();
+    const { panel, notRun } = buildCriticPanel(detectKeys());
     if (panel.length === 0) {
-      return "Error: no critics available — plan_critique needs OPENROUTER_API_KEY, GROK_API_KEY, or OPENAI_API_KEY in addition to the Gemini key. Run `doctor` for setup status.";
+      return `Error: no critics available — plan_critique needs OPENROUTER_API_KEY, GROK_API_KEY, or OPENAI_API_KEY (and a judge: GOOGLE_API_KEY or OPENAI_API_KEY). Run \`doctor\` for setup status.\n${formatComposition({ participants: [], judge: null, dropped: notRun })}`;
     }
     const criticPrompt = buildPlanCritiquePrompt(args);
     const perspectives = await withHeartbeat(
@@ -156,12 +166,21 @@ export const planCritiqueTool = defineModelTool({
       10000,
     )) as JudgeResult;
     const roster = perspectives.map((p) => p.label).join(", ");
+    const composition = formatComposition({
+      participants: perspectives,
+      judge: judged.judge,
+      dropped: [
+        ...notRun,
+        ...panel.filter((pn) => !perspectives.some((r) => r.label === pn.label))
+          .map((pn) => ({ name: pn.label, reason: "provider error or quota" })),
+      ],
+    });
     // Critics already ran and billed — return their raw critiques rather than nothing.
     if (judged.text === null) {
       const raw = perspectives.map((p) => `=== ${p.label} ===\n${p.text}`).join("\n\n");
-      return `PLAN CRITIQUE (${perspectives.length} critics: ${roster})\n\n⚠️ NO SYNTHESIS — every judge was unavailable (usually quota). Critiques below are UNMERGED; convergence across critics has NOT been assessed, so weigh them yourself.\n\n${raw}`;
+      return `PLAN CRITIQUE (${perspectives.length} critics: ${roster})\n${composition}\n\n⚠️ NO SYNTHESIS — every judge was unavailable (usually quota). Critiques below are UNMERGED; convergence across critics has NOT been assessed, so weigh them yourself.\n\n${raw}`;
     }
-    return `PLAN CRITIQUE (${perspectives.length} critics: ${roster})\n\n${judgeAttribution(judged)}${judged.text}`;
+    return `PLAN CRITIQUE (${perspectives.length} critics: ${roster})\n${composition}\n\n${judgeAttribution(judged)}${judged.text}`;
   },
 });
 

@@ -17,7 +17,7 @@ import { getOpenRouterModelTimeout } from "../config/timeout-config.js";
 import { readFilesIntoContext } from "../utils/file-reader.js";
 import { modelFallbackEnabled, isBillingFailure, describeFailure, degradedBanner } from "../utils/fallback-policy.js";
 import { isProviderFailure } from "../utils/provider-failure.js";
-import { traceSpan, traceUsage, lastMessageText } from "../utils/trace-bus.js";
+import { traceSpan, traceUsage, traceSwap, lastMessageText } from "../utils/trace-bus.js";
 import { resolveRole, roleForPinnedModel, type RoleSource } from "../config/roles.js";
 import type { UserConfig } from "../config/user-config.js";
 
@@ -223,6 +223,7 @@ async function callOpenRouterImpl(
     if (!overridden || _isRetry || !shouldUseModelFallback(status, errorText)) return null;
     const reason = describeFailure(errorText, status);
     console.error(`[OpenRouter] ${effective} failed (${status ?? reason}), falling back to pinned ${model}`);
+    traceSwap(model, `${effective} failed (${status ?? reason}); sent pinned ${model}`, 2);
     const result = await callOpenRouter(messages, model, temperature, maxTokens,
       { ...options, __retry: true, __effective: model }, timeoutMs, _budgetRetry);
     return withFallbackDisclosure(effective, model, reason, firstError, result);

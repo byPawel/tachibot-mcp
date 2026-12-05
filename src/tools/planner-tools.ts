@@ -10,6 +10,7 @@
  * planner_runner: Execute plans with verification checkpoints
  */
 
+import { resolveRole } from "../config/roles.js";
 import { z } from "zod";
 import * as fs from "fs";
 import * as path from "path";
@@ -465,7 +466,7 @@ function listRecentPlans(days: number = 7): { filename: string; path: string; cr
 // Read at call time so .env (loaded after this module) is honoured.
 export type PlannerTier = "quality" | "standard";
 export function getPlannerTier(): PlannerTier {
-  return process.env.TACHI_PLANNER_TIER?.trim().toLowerCase() === "standard" ? "standard" : "quality";
+  return resolveRole("planner").value.trim().toLowerCase() === "standard" ? "standard" : "quality";
 }
 
 /**

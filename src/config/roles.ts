@@ -133,7 +133,7 @@ export function validateRoleValue(id: string, value: string): string | null {
   if (role.kind === "list") {
     const items = parseList(value);
     if (items.length === 0) return `${id} needs at least one item`;
-    const bad = items.filter((i) => !role.choices!.includes(i));
+    const bad = items.filter((i) => !role.choices!.includes(i) && !(id === "jury" && i === "hermes"));
     return bad.length ? `${id}: unknown item ${bad.map((b) => `"${b}"`).join(", ")}; available: ${role.choices!.join(", ")}` : null;
   }
   if (value.startsWith("~")) return `${id}: rolling aliases ("~...") are never valid model ids`;
@@ -141,7 +141,15 @@ export function validateRoleValue(id: string, value: string): string | null {
 }
 
 function normalize(role: RoleDef, value: string): string {
-  return role.kind === "list" ? parseList(value).join(",") : value;
+  if (role.kind !== "list") return value;
+  // "hermes" is a legacy alias of the local juror; mapped here so every reader sees one name.
+  const items = parseList(value);
+  return (role.id === "jury" ? [...new Set(items.map((i) => (i === "hermes" ? "local" : i)))] : items).join(",");
+}
+
+/** Choice values are lower-case words; accept any casing (TACHI_PLANNER_TIER=STANDARD worked before roles). */
+function caseFold(role: RoleDef, value: string | undefined): string | undefined {
+  return role.kind === "choice" ? value?.toLowerCase() : value;
 }
 
 export function resolveRole(
@@ -162,7 +170,7 @@ export function resolveRole(
   }
 
   for (const name of role.env) {
-    const raw = env[name]?.trim();
+    const raw = caseFold(role, env[name]?.trim());
     if (!raw) continue;
     const err = validateRoleValue(id, raw);
     if (err === null) return { id, value: normalize(role, raw), source: "env", warnings };
@@ -170,7 +178,7 @@ export function resolveRole(
     break; // an invalid first-set name is not shadowed by a later legacy name
   }
 
-  const fromConfig = cfg.roles[id]?.trim();
+  const fromConfig = caseFold(role, cfg.roles[id]?.trim());
   if (fromConfig) {
     const err = validateRoleValue(id, fromConfig);
     if (err === null) return { id, value: normalize(role, fromConfig), source: "config", warnings };
@@ -226,6 +234,11 @@ function reachable(provider: string, keys: KeySet): boolean {
   return !!keys[provider as Reachable];
 }
 
+/** Whether `provider` can be called at all from here (key present and, under the lock, allowed). */
+export function providerReachable(provider: string, keys: KeySet = detectKeys()): boolean {
+  return reachable(provider, keys);
+}
+
 const PROVIDER_LABEL: Record<string, string> = {
   gemini: "Gemini", openai: "OpenAI", grok: "Grok", perplexity: "Perplexity",
   openrouter: "OpenRouter", local: "local LLM",
@@ -242,7 +255,24 @@ const JUROR_PROVIDER: Record<string, Reachable> = {
   stepfun: "openrouter", local: "local",
 };
 
+/** Whether one juror can be called, and if not why (never throws; unknown names are unreachable). */
+export function jurorReachability(name: string, keys: KeySet = detectKeys()): { ok: boolean; reason?: string } {
+  const provider = JUROR_PROVIDER[name];
+  if (!provider) return { ok: false, reason: "unknown juror" };
+  return providerReachability(provider, keys);
+}
+
+/** Like providerReachable, with the reason when it is not (no key, or blocked by the lock). */
+export function providerReachability(provider: string, keys: KeySet = detectKeys()): { ok: boolean; reason?: string } {
+  return reachable(provider, keys) ? { ok: true } : { ok: false, reason: whyUnavailable(provider, keys) };
+}
+
 const SEARCH_FALLBACK_ORDER = ["perplexity", "grok", "openai", "gemini"] as const;
+
+/** Under the lock openai_search registers only with AZURE_ALLOW_WEB_SEARCH=1 (Bing grounding). */
+function searchAllowed(provider: string, keys: KeySet, env: NodeJS.ProcessEnv): boolean {
+  return reachable(provider, keys) && !(keys.locked && provider === "openai" && env.AZURE_ALLOW_WEB_SEARCH !== "1");
+}
 
 export interface EffectiveRole {
   preferred: string;
@@ -272,9 +302,7 @@ export function resolveEffective(
   }
 
   if (roleId === "search") {
-    // Under the lock openai_search registers only with AZURE_ALLOW_WEB_SEARCH=1 (Bing grounding).
-    const searchOk = (p: string) =>
-      reachable(p, keys) && !(keys.locked && p === "openai" && env.AZURE_ALLOW_WEB_SEARCH !== "1");
+    const searchOk = (p: string) => searchAllowed(p, keys, env);
     if (searchOk(preferred)) return { ...base, effective: preferred };
     const reason = keys.locked && preferred === "openai" && reachable("openai", keys)
       ? "web search not allowed under lock"
@@ -316,6 +344,17 @@ export function selectSearchProvider(
     provider: r.effective as "perplexity" | "grok" | "openai" | "gemini",
     source: r.effective === r.preferred ? r.source : "fallback",
   };
+}
+
+/** The selected search provider first, then the remaining usable ones in fallback order. */
+export function searchProviderChain(
+  env: NodeJS.ProcessEnv = process.env,
+  config?: UserConfig,
+  keys: KeySet = detectKeys(env),
+): Array<"perplexity" | "grok" | "openai" | "gemini"> {
+  const first = selectSearchProvider(env, config, keys).provider;
+  if (!first) return [];
+  return [first, ...SEARCH_FALLBACK_ORDER.filter((p) => p !== first && searchAllowed(p, keys, env))];
 }
 
 // ---------------------------------------------------------------------------

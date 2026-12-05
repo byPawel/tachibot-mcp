@@ -207,9 +207,14 @@ describe("provider lock end to end", () => {
     }
     const forbidden = names.filter((n) =>
       /^(grok_|perplexity_|gemini_|qwen_|qwq_|kimi_|deepseek_|minimax_|glm_|stepfun_|planner_|jev_)/.test(n) ||
-      ["jury", "diff_review", "plan_critique", "debug_triage", "testgen", "security_review", "blog_writer", "list_plans", "openai_search"].includes(n),
+      ["jury", "debug_triage", "testgen", "security_review", "blog_writer", "list_plans", "openai_search"].includes(n),
     );
     expect(forbidden).toEqual([]);
+    // Panels register by capability (D2): under the lock the OpenAI panelist and judge run on
+    // Azure, so the one-panelist review panels register; the jury needs 2 participants and has
+    // only the OpenAI juror (no local model), so it does not.
+    expect(names).toEqual(expect.arrayContaining(["diff_review", "plan_critique"]));
+    expect(names).not.toContain("jury");
   });
 
   it("registers openai_search only on explicit opt-in", async () => {

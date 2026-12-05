@@ -132,11 +132,19 @@ export const TRACE_PAGE_HTML = `<!doctype html>
       + (typeof ev.tokensReasoning === 'number' ? ' (' + ev.tokensReasoning + ' reasoning)' : '');
     n.head.insertBefore(el('span', 'badge', text), n.meta);
   }
+  function swap(ev) {
+    const n = nodes.get(ev.parentId);
+    if (!n) return;
+    const b = el('span', 'badge warn', 'sent ' + ev.sentModel + ' (attempt ' + ev.attempt + ')');
+    b.title = ev.reason || '';
+    n.head.insertBefore(b, n.meta);
+  }
   function handle(ev) {
     const key = ev.type + ':' + ev.id;
     if (seen.has(key)) return;
     seen.add(key);
     if (ev.type === 'usage') usage(ev);
+    else if (ev.type === 'swap') swap(ev);
     else if (ev.type === 'span.end') end(ev);
     else add(ev);
   }

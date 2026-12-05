@@ -22,7 +22,8 @@ import {
 } from "../utils/api-keys.js";
 import { getActiveProfile, getProfileSource } from "../utils/tool-config.js";
 import { toolRouter } from "./tool-router.js";
-import { PROVIDER_GROUPS } from "./provider-catalog.js";
+import { PROVIDER_GROUPS, PANEL_TOOLS } from "./provider-catalog.js";
+import { canRunPanel } from "../config/roles.js";
 
 const RULE = "─".repeat(48);
 
@@ -37,6 +38,16 @@ function renderKeyStatus(): string {
     return `  ${mark} ${label} (${hint})${note}`;
   });
   return rows.join("\n");
+}
+
+/** One line per panel tool; an unregistered panel states why (Task 7 adds the full ROLES section). */
+function renderPanels(): string {
+  return PANEL_TOOLS.map((p) => {
+    const c = canRunPanel(p);
+    return c.ok
+      ? `  ✓ ${p} (judge: ${c.judge}; ${c.participants.length} participant${c.participants.length === 1 ? "" : "s"})`
+      : `  ✗ ${p} not registered: ${c.reason}`;
+  }).join("\n");
 }
 
 /**
@@ -140,6 +151,10 @@ export const doctorTool = defineModelTool({
       hiddenSummary,
       "  Note: think, focus, nextThought, tachi, doctor + workflow/prompt tools",
       "  are always on (no key needed); profile membership still applies.",
+      "",
+      "PANEL TOOLS",
+      RULE,
+      renderPanels(),
       "",
       "ACTIVE PROFILE",
       RULE,

@@ -53,6 +53,7 @@ import {
 } from "./gemini-tools.js";
 import { isOpenRouterAvailable } from "./openrouter-tools.js";
 import { isProviderLocked } from "../utils/api-keys.js";
+import { canRunPanel } from "../config/roles.js";
 import { getAllAdvancedTools, areAdvancedModesAvailable } from "./advanced-modes.js";
 import { getTachiTools } from "./tachi-tool.js";
 import { getDoctorTools } from "./doctor-tool.js";
@@ -127,7 +128,7 @@ export async function getAllTools(
 
   // --- Async-import provider blocks (mirrors initializeServer() order) -------
 
-  // 4) Gemini select tools + Jury (only when Gemini is available). The async
+  // 4) Gemini-specific tools (only when Gemini is available). The async
   //    import timing matches the original `await import(...)` inside
   //    initializeServer().
   if (!locked && isGeminiAvailable()) {
@@ -141,17 +142,20 @@ export async function getAllTools(
       geminiSearchTool, // Web search with Google Search grounding
     ];
     tools.push(...(geminiTools as unknown as RegistryTool[]));
+  }
 
-    // Jury tool (multi-model panel with Gemini judge) — gated on Gemini, as before.
+  // Panel tools register by capability, not by a Gemini key: an effective judge (Gemini or
+  // OpenAI, lock-aware) plus the panel's minimum participants (see canRunPanel, roles.ts).
+  // Keys only, never the `judge` role value, so editing the role does not change this set.
+  if (canRunPanel("jury").ok) {
     const { juryTool } = await import("./jury-tool.js");
     tools.push(juryTool as unknown as RegistryTool);
-
-    // diff_review — multi-model diff review with Gemini judge — gated on Gemini
-    // (panelists self-drop when OpenRouter/OpenAI keys are missing).
+  }
+  if (canRunPanel("diff_review").ok) {
     const { diffReviewTool } = await import("./diff-review-tool.js");
     tools.push(diffReviewTool as unknown as RegistryTool);
-
-    // plan_critique — adversarial plan red-team with Gemini judge — gated on Gemini.
+  }
+  if (canRunPanel("plan_critique").ok) {
     const { planCritiqueTool } = await import("./plan-critique-tool.js");
     tools.push(planCritiqueTool as unknown as RegistryTool);
   }

@@ -4,6 +4,7 @@
  */
 
 import { z } from "zod";
+import { selectSearchProvider } from "../config/roles.js";
 import { hasGrokApiKey, hasOpenAIApiKey, hasPerplexityApiKey, hasGeminiApiKey, hasOpenRouterApiKey } from "../utils/api-keys.js";
 
 // Tool capability categories
@@ -221,16 +222,6 @@ export class ToolRouter {
           checkAvailability: () => hasPerplexityApiKey()
         },
         {
-          name: "perplexity_research",
-          provider: ToolProvider.PERPLEXITY,
-          categories: [ToolCategory.SEARCH, ToolCategory.ANALYSIS],
-          priority: 2,
-          costTier: "medium",
-          speedTier: "medium",
-          qualityTier: "excellent",
-          checkAvailability: () => hasPerplexityApiKey()
-        },
-        {
           name: "grok_search",
           provider: ToolProvider.GROK,
           categories: [ToolCategory.SEARCH],
@@ -239,6 +230,26 @@ export class ToolRouter {
           speedTier: "fast",
           qualityTier: "good",
           checkAvailability: () => hasGrokApiKey()
+        },
+        {
+          name: "openai_search",
+          provider: ToolProvider.OPENAI,
+          categories: [ToolCategory.SEARCH],
+          priority: 4,
+          costTier: "medium",
+          speedTier: "medium",
+          qualityTier: "good",
+          checkAvailability: () => hasOpenAIApiKey()
+        },
+        {
+          name: "gemini_search",
+          provider: ToolProvider.GEMINI,
+          categories: [ToolCategory.SEARCH],
+          priority: 5,
+          costTier: "low",
+          speedTier: "fast",
+          qualityTier: "good",
+          checkAvailability: () => hasGeminiApiKey()
         }
       ],
       
@@ -316,6 +327,12 @@ export class ToolRouter {
   ): ToolCapability | null {
     const tools = this.registry[category] || [];
     const availableTools = tools.filter(t => t.checkAvailability());
+
+    // SEARCH follows the `search` role (env > config > pin; falls to the first available
+    // provider when the preferred one has no key) unless the caller named a preference.
+    if (category === ToolCategory.SEARCH && !userPreference) {
+      userPreference = selectSearchProvider().provider ?? undefined;
+    }
     
     if (availableTools.length === 0) {
       if (this.preferences.verboseLogging) {
@@ -522,3 +539,7 @@ export class ToolRouter {
 
 // Export singleton instance with default preferences
 export const toolRouter = new ToolRouter();
+/** Names of the tools the router offers for SEARCH (test and doctor helper). */
+export function searchToolNames(): string[] {
+  return (toolRouter as unknown as { registry: Record<string, ToolCapability[]> }).registry[ToolCategory.SEARCH].map((t) => t.name);
+}
