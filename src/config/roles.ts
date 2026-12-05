@@ -18,9 +18,6 @@ import {
   hasOpenRouterApiKey,
   hasPerplexityApiKey,
   isProviderLocked,
-  isAzureOpenAIRequested,
-  isAzureOpenAISelected,
-  getAzureOpenAIConfig,
 } from "../utils/api-keys.js";
 
 export type RoleKind = "choice" | "list" | "model";
@@ -71,14 +68,15 @@ export const ROLES: readonly RoleDef[] = [
     provider: "openrouter", usedBy: ["planner_maker"], choices: ["quality", "standard"] },
   { id: "model.gemini_pro", kind: "model", label: "Gemini Pro model", env: ["TACHI_GEMINI_PRO_MODEL"],
     pinned: PINS.geminiPro, provider: "gemini",
-    usedBy: ["gemini_judge", "gemini_analyze_text", "gemini_analyze_code", "gemini_brainstorm", "jury"],
+    usedBy: ["gemini_judge", "gemini_analyze_text", "gemini_analyze_code", "gemini_brainstorm", "jury", "diff_review", "plan_critique"],
     alias: "~google/gemini-pro-latest", listingPrefix: "google/" },
   { id: "model.jury_openai", kind: "model", label: "Jury OpenAI model", env: ["TACHI_JURY_OPENAI_MODEL"],
-    pinned: PINS.juryOpenai, provider: "openai", usedBy: ["jury"],
+    pinned: PINS.juryOpenai, provider: "openai",
+    usedBy: ["jury", "openai_search", "openai_explain", "planner_maker", "diff_review", "plan_critique"],
     alias: "~openai/gpt-sol-latest", listingPrefix: "openai/" },
   { id: "model.openai_flagship", kind: "model", label: "OpenAI flagship", env: [], watchOnly: true,
     pinned: PINS.openaiFlagship, provider: "openai",
-    usedBy: ["openai_reason", "openai_brainstorm", "openai_code_review"],
+    usedBy: ["openai_reason", "openai_brainstorm", "openai_code_review", "diff_review", "plan_critique", "spec_writer", "tachi"],
     alias: "~openai/gpt-astra-latest", listingPrefix: "openai/" },
   { id: "model.grok", kind: "model", label: "Grok flagship", env: [], watchOnly: true,
     pinned: PINS.grok, provider: "grok",
@@ -87,10 +85,10 @@ export const ROLES: readonly RoleDef[] = [
   { id: "model.jev", kind: "model", label: "Jev model", env: ["TACHI_MODEL_JEV"], pinned: PINS.jev,
     provider: "openrouter", usedBy: ["jev_decide"], alias: "~typesafe/jev-latest" },
   { id: "model.kimi", kind: "model", label: "Kimi model", env: ["TACHI_MODEL_KIMI"], pinned: PINS.kimi,
-    provider: "openrouter", usedBy: ["kimi_thinking", "kimi_code", "kimi_decompose", "kimi_long_context", "jury"],
+    provider: "openrouter", usedBy: ["kimi_thinking", "kimi_code", "kimi_decompose", "kimi_long_context", "blog_writer", "diff_review", "jury"],
     alias: "~moonshotai/kimi-latest" },
   { id: "model.deepseek", kind: "model", label: "DeepSeek model", env: ["TACHI_MODEL_DEEPSEEK"],
-    pinned: PINS.deepseek, provider: "openrouter", usedBy: ["deepseek_reason", "deepseek_algo", "jury"],
+    pinned: PINS.deepseek, provider: "openrouter", usedBy: ["deepseek_reason", "deepseek_algo", "diff_review", "plan_critique", "security_review", "jury"],
     alias: "~deepseek/deepseek-pro-latest" },
   { id: "model.glm", kind: "model", label: "GLM model", env: ["TACHI_MODEL_GLM"], pinned: PINS.glm,
     provider: "openrouter", usedBy: ["glm_reason", "jury"], alias: "~z-ai/glm-latest" },
@@ -205,33 +203,16 @@ export interface KeySet {
   locked?: boolean;
 }
 
-/**
- * Which providers are reachable. For the live process env this delegates to the has*ApiKey
- * helpers (the single source of truth). For an injected env it derives the same answer from
- * that env, using the env-aware Azure/lock helpers.
- */
+/** Which providers are reachable in `env`: one path, through the has*ApiKey helpers. */
 export function detectKeys(env: NodeJS.ProcessEnv = process.env): KeySet {
-  if (env === process.env) {
-    return {
-      gemini: hasGeminiApiKey(),
-      openai: hasOpenAIApiKey(),
-      grok: hasGrokApiKey(),
-      perplexity: hasPerplexityApiKey(),
-      openrouter: hasOpenRouterApiKey(),
-      local: hasLocalLLM(),
-      locked: isProviderLocked(),
-    };
-  }
-  const locked = isProviderLocked(env);
-  const azureOk = isAzureOpenAISelected(env) && !!getAzureOpenAIConfig(env);
   return {
-    gemini: !locked && !!(env.GOOGLE_API_KEY || env.GEMINI_API_KEY),
-    openai: isAzureOpenAIRequested(env) ? azureOk : !!env.OPENAI_API_KEY,
-    grok: !locked && !!(env.XAI_API_KEY || env.GROK_API_KEY),
-    perplexity: !locked && !!env.PERPLEXITY_API_KEY,
-    openrouter: !locked && !!env.OPENROUTER_API_KEY,
-    local: !!(env.LOCAL_LLM_BASE_URL || env.LOCAL_LLM_MODEL),
-    locked,
+    gemini: hasGeminiApiKey(env),
+    openai: hasOpenAIApiKey(env),
+    grok: hasGrokApiKey(env),
+    perplexity: hasPerplexityApiKey(env),
+    openrouter: hasOpenRouterApiKey(env),
+    local: hasLocalLLM(env),
+    locked: isProviderLocked(env),
   };
 }
 
@@ -291,12 +272,21 @@ export function resolveEffective(
   }
 
   if (roleId === "search") {
-    if (reachable(preferred, keys)) return { ...base, effective: preferred };
-    const reason = whyUnavailable(preferred, keys);
-    const next = SEARCH_FALLBACK_ORDER.find((p) => p !== preferred && reachable(p, keys));
+    // Under the lock openai_search registers only with AZURE_ALLOW_WEB_SEARCH=1 (Bing grounding).
+    const searchOk = (p: string) =>
+      reachable(p, keys) && !(keys.locked && p === "openai" && env.AZURE_ALLOW_WEB_SEARCH !== "1");
+    if (searchOk(preferred)) return { ...base, effective: preferred };
+    const reason = keys.locked && preferred === "openai" && reachable("openai", keys)
+      ? "web search not allowed under lock"
+      : whyUnavailable(preferred, keys);
+    const next = SEARCH_FALLBACK_ORDER.find((p) => p !== preferred && searchOk(p));
     return next
       ? { ...base, effective: next, reason }
-      : { ...base, effective: null, reason: "no search provider available" };
+      : {
+          ...base,
+          effective: null,
+          reason: keys.locked && reachable("openai", keys) ? "web search not allowed under lock" : "no search provider available",
+        };
   }
 
   if (roleId === "jury") {

@@ -145,6 +145,16 @@ describe("resolveEffective", () => {
     expect(resolveEffective("model.kimi", keys(), {}, cfg({})).effective).toBeNull();
     expect(resolveEffective("model.kimi", keys({ openrouter: true }), {}, cfg({})).effective).toBe(PINS.kimi);
   });
+  test("search under the lock: openai needs AZURE_ALLOW_WEB_SEARCH=1", () => {
+    const k = keys({ openai: true, locked: true });
+    const c = cfg({ search: "openai" });
+    expect(resolveEffective("search", k, {}, c)).toMatchObject({ effective: null });
+    expect(resolveEffective("search", k, {}, cfg({})).effective).toBeNull();
+    const denied = resolveEffective("search", k, {}, c);
+    expect(denied.reason).toBe("web search not allowed under lock");
+    expect(resolveEffective("search", k, { AZURE_ALLOW_WEB_SEARCH: "1" }, c)).toMatchObject({ effective: "openai" });
+    expect(resolveEffective("search", k, { AZURE_ALLOW_WEB_SEARCH: "1" }, cfg({})).effective).toBe("openai");
+  });
   test("lock: only OpenAI and local are reachable", () => {
     const k = keys({ openai: true, gemini: true, locked: true });
     expect(resolveEffective("judge", k, {}, cfg({})).effective).toBe("openai");
@@ -190,6 +200,22 @@ describe("canRunPanel", () => {
 });
 
 describe("detectKeys", () => {
+  test("matches the has*ApiKey helpers for the same env", async () => {
+    const api = await import("../../src/utils/api-keys.js");
+    const envs: NodeJS.ProcessEnv[] = [
+      {},
+      { GEMINI_API_KEY: "a", GROK_API_KEY: "b", PERPLEXITY_API_KEY: "c", OPENROUTER_API_KEY: "d", OPENAI_API_KEY: "e", LOCAL_LLM_MODEL: "m" },
+      { TACHI_OPENAI_TRANSPORT: "azure", OPENAI_API_KEY: "e" },
+      { TACHI_PROVIDER_LOCK: "azure", GOOGLE_API_KEY: "a", AZURE_OPENAI_ENDPOINT: "https://r.openai.azure.com", AZURE_OPENAI_API_KEY: "z" },
+    ];
+    for (const env of envs) {
+      expect(detectKeys(env)).toEqual({
+        gemini: api.hasGeminiApiKey(env), openai: api.hasOpenAIApiKey(env), grok: api.hasGrokApiKey(env),
+        perplexity: api.hasPerplexityApiKey(env), openrouter: api.hasOpenRouterApiKey(env),
+        local: api.hasLocalLLM(env), locked: api.isProviderLocked(env),
+      });
+    }
+  });
   test("derives availability from an injected env", () => {
     expect(detectKeys({ GOOGLE_API_KEY: "x", XAI_API_KEY: "y" })).toMatchObject({ gemini: true, grok: true, openai: false, openrouter: false, locked: false });
   });
