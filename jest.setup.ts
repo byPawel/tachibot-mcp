@@ -5,6 +5,10 @@
 
 import { jest } from '@jest/globals';
 
+// Tests never refresh the OpenRouter model listing (server-main's startup refresh would
+// otherwise rewrite the real user cache when a test imports the server module).
+process.env.TACHI_MODEL_UPDATES = 'off';
+
 // Mock responses for each AI provider
 const mockResponses = {
   openai: {

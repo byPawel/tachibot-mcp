@@ -51,8 +51,13 @@ export async function refreshCatalog(
     }
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify({ fetchedAt: new Date().toISOString(), models }));
-    fs.renameSync(tmp, file);
+    try {
+      fs.writeFileSync(tmp, JSON.stringify({ fetchedAt: new Date().toISOString(), models }));
+      fs.renameSync(tmp, file);
+    } catch (e) {
+      fs.rmSync(tmp, { force: true });
+      throw e;
+    }
     return { ok: true, count: models.length };
   } catch (e) {
     return { ok: false, reason: e instanceof Error ? e.message : String(e) };

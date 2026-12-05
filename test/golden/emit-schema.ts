@@ -104,6 +104,8 @@ export function setupGoldenEnv(): void {
   // Avoid spurious work / non-determinism during import.
   process.env.TACHI_ENABLE_CACHE = "false";
   process.env.TACHI_ENABLE_BATCHING = "false";
+  // server-main's startup model-listing refresh must never run from the harness.
+  process.env.TACHI_MODEL_UPDATES = "off";
   // Don't let local-LLM opt-in flags change anything (presence-based).
   delete process.env.LOCAL_LLM_BASE_URL;
   delete process.env.LOCAL_LLM_MODEL;

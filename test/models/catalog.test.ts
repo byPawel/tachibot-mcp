@@ -68,3 +68,25 @@ test("report is deterministic and names the probe command and the may-still-answ
   expect(a).toContain("tachibot models --probe z-ai/glm-5.4");
   expect(a).toContain("may still answer");
 });
+
+describe("candidate wording is honest about what is known", () => {
+  const text = (c: any) => renderCatalogReport([c], [], "2026-12-05T00:00:00Z");
+  test("newer only with comparable dates; alias without date; pin absent", () => {
+    const cs = cands();
+    const glm = cs.find((c) => c.roleId === "model.glm")!;
+    expect(glm.newer).toBe(true);
+    expect(text(glm)).toContain("z-ai/glm-5.4 is newer than z-ai/glm-5.3");
+    const step = cs.find((c) => c.roleId === "model.stepfun")!;
+    expect(text(step)).toContain("stepfun/step-5 is listed; the pinned stepfun/step-5-preview is not");
+    expect(text(step)).not.toContain("newer");
+    // alias with a different canonical slug but no created dates
+    const cat = normalizeListing({ data: [
+      row("moonshotai/kimi-k3", { canonical_slug: "a-1" }),
+      row("moonshotai/kimi-k3-b", { canonical_slug: "a-2" }),
+      row("~moonshotai/kimi-latest", { alias_target: { slug: "moonshotai/kimi-k3-b" } }),
+    ] });
+    const kimi = findCandidates(ROLES, cat).find((c) => c.roleId === "model.kimi")!;
+    expect(text(kimi)).toContain("the alias now points to moonshotai/kimi-k3-b");
+    expect(text(kimi)).not.toContain("newer");
+  });
+});

@@ -30,6 +30,10 @@ export interface RoleCandidate {
   pinned: string;
   candidate: string;
   via: "alias" | "family";
+  /** Both rows had a `created` date and the candidate's is greater. */
+  newer: boolean;
+  /** The pinned id is present in the listing. */
+  pinnedListed: boolean;
   priceIn?: number;
   priceOut?: number;
   pinnedPriceIn?: number;
@@ -79,6 +83,9 @@ export function normalizeListing(raw: unknown): CatalogModel[] {
 const sameModel = (a: CatalogModel | undefined, b: CatalogModel | undefined, fallbackA: string, fallbackB: string): boolean =>
   (a?.canonicalSlug ?? a?.id ?? fallbackA) === (b?.canonicalSlug ?? b?.id ?? fallbackB);
 
+const isNewer = (cand: CatalogModel | undefined, pinned: CatalogModel | undefined): boolean =>
+  cand?.created !== undefined && pinned?.created !== undefined && cand.created > pinned.created;
+
 function candidateFor(role: RoleDef, byId: Map<string, CatalogModel>, bySlug: Map<string, CatalogModel>, catalog: CatalogModel[]):
   { id: string; row?: CatalogModel; via: "alias" | "family" } | null {
   const prefix = role.listingPrefix ?? "";
@@ -92,7 +99,7 @@ function candidateFor(role: RoleDef, byId: Map<string, CatalogModel>, bySlug: Ma
     const id = row?.id ?? target;
     if (pinned && sameModel(row, pinned, id, pinnedId)) return null;
     if (!pinned && id === pinnedId) return null;
-    return { id, row, via: "alias" };
+    return { id, row, via: "alias", newer: isNewer(row, pinned) };
   }
 
   if (role.family) {
@@ -107,7 +114,7 @@ function candidateFor(role: RoleDef, byId: Map<string, CatalogModel>, bySlug: Ma
       if (sameModel(best, pinned, best.id, pinnedId)) return null;
       if ((best.created ?? 0) <= (pinned.created ?? 0)) return null;
     }
-    return { id: best.id, row: best, via: "family" };
+    return { id: best.id, row: best, via: "family", newer: isNewer(best, pinned) };
   }
   return null;
 }
@@ -129,6 +136,8 @@ export function findCandidates(roles: readonly RoleDef[], catalog: CatalogModel[
       pinned: role.pinned,
       candidate: prefix && c.id.startsWith(prefix) ? c.id.slice(prefix.length) : c.id,
       via: c.via,
+      newer: c.newer,
+      pinnedListed: !!pinned,
       priceIn: c.row?.priceIn,
       priceOut: c.row?.priceOut,
       pinnedPriceIn: pinned?.priceIn,
@@ -168,7 +177,14 @@ function price(i?: number, o?: number): string {
 
 /** One doctor/report line per candidate. */
 export function describeCandidate(c: RoleCandidate): string {
-  return `${c.roleId}: ${c.candidate} is newer than ${c.pinned} — ${price(c.priceIn, c.priceOut)}`;
+  const what = c.newer
+    ? `${c.candidate} is newer than ${c.pinned}`
+    : !c.pinnedListed
+      ? `${c.candidate} is listed; the pinned ${c.pinned} is not`
+      : c.via === "alias"
+        ? `the alias now points to ${c.candidate} (pinned: ${c.pinned})`
+        : `${c.candidate} is listed (pinned: ${c.pinned})`;
+  return `${c.roleId}: ${what} — ${price(c.priceIn, c.priceOut)}`;
 }
 
 /** Deterministic: the same inputs give the same text (a CI job updates one issue, never duplicates). */
@@ -178,7 +194,7 @@ export function renderCatalogReport(candidates: RoleCandidate[], warnings: RoleW
     lines.push("Nothing to report: every pin is listed and no newer candidate was found.");
   }
   if (candidates.length > 0) {
-    lines.push("CANDIDATES (newer model found; the pin is NOT changed)");
+    lines.push("CANDIDATES (the pin is NOT changed)");
     for (const c of candidates) {
       lines.push(`  ${describeCandidate(c)}  [via ${c.via}]`);
       lines.push(`    pinned price: ${price(c.pinnedPriceIn, c.pinnedPriceOut)}`);

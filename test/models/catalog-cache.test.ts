@@ -115,3 +115,22 @@ test("probe sends the key only in the Authorization header and never prints it",
   expect(f.mock.calls[0][1].headers.Authorization).toBe("Bearer sk-or-secret-123");
   expect(JSON.parse(f.mock.calls[0][1].body).max_tokens).toBe(16);
 });
+
+test("a failed rename leaves no temp file and the cache intact", async () => {
+  await refreshCatalog({ file, fetchImpl: okFetch(bigListing(60)) });
+  const before = fs.readFileSync(file, "utf8");
+  const spy = jest.spyOn(fs, "renameSync").mockImplementation(() => { throw new Error("EXDEV"); });
+  try {
+    expect((await refreshCatalog({ file, fetchImpl: okFetch(bigListing(61)) })).ok).toBe(false);
+  } finally { spy.mockRestore(); }
+  expect(fs.readdirSync(dir)).toEqual(["models.json"]);
+  expect(fs.readFileSync(file, "utf8")).toBe(before);
+});
+
+test("probe flags an answer from a different model than requested", async () => {
+  process.env.OPENROUTER_API_KEY = "sk-or-secret-123";
+  const f = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ model: "z-ai/glm-5.3" }) })) as any;
+  const lines: string[] = [];
+  await runModelsCli(["--probe", "z-ai/glm-5.4"], { out: (s) => lines.push(s), file, fetchImpl: f });
+  expect(lines.join("\n")).toContain("answered by z-ai/glm-5.3 — NOT the requested z-ai/glm-5.4");
+});

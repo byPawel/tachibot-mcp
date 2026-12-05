@@ -107,10 +107,13 @@ async function runProbe(id: string, out: (s: string) => void, io?: Partial<Model
     const data: any = await res.json().catch(() => null);
     const cost = data?.usage?.cost;
     out(`probe ${id}: HTTP ${res.status}  answered by: ${data?.model ?? "n/a"}  latency: ${latency} ms  cost: ${cost ?? "n/a"}`);
+    if (res.ok && typeof data?.model === "string" && data.model !== id) {
+      out(`  answered by ${data.model} — NOT the requested ${id}`);
+    }
     if (!res.ok) out(`  error: ${String(data?.error?.message ?? "request failed").slice(0, 300)}`);
     return res.ok ? 0 : 1;
   } catch (e) {
-    out(`probe ${id} failed: ${(e instanceof Error ? e.message : String(e)).replace(key, "[key]")}`);
+    out(`probe ${id} failed: ${(e instanceof Error ? e.message : String(e)).replaceAll(key, "[key]")}`);
     return 1;
   }
 }
