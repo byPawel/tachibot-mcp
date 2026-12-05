@@ -27,6 +27,14 @@ jest.unstable_mockModule(OPENAI_MODULE, () => ({
 const { runJudge } = await import("../../src/utils/judge-runner.js");
 
 describe("runJudge attribution", () => {
+  // Both providers reachable: Gemini is the effective judge and fails, OpenAI is the escalation.
+  const prev = { o: process.env.OPENAI_API_KEY, g: process.env.GOOGLE_API_KEY };
+  beforeAll(() => { process.env.OPENAI_API_KEY = "k"; process.env.GOOGLE_API_KEY = "k"; });
+  afterAll(() => {
+    if (prev.o === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = prev.o;
+    if (prev.g === undefined) delete process.env.GOOGLE_API_KEY; else process.env.GOOGLE_API_KEY = prev.g;
+  });
+
   test("credits the sol tier when it answers directly", async () => {
     openaiAnswer = "the verdict";
     const result = await runJudge("p", "s");

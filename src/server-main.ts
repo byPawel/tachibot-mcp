@@ -13,7 +13,7 @@ console.warn = function(...args: any[]) {
 
 // Load environment variables FIRST, before any other imports
 import { config as dotenvConfig } from 'dotenv';
-import { withConfigSnapshot } from "./config/user-config.js";
+import { wrapToolExecute } from "./config/user-config.js";
 import * as path from 'path';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
@@ -278,8 +278,9 @@ function safeAddTool(tool: MCPTool): void {
       execute: async (...args: Parameters<typeof originalExecute>) => {
         // One config snapshot per tool call: every role resolution inside it (jurors, judge,
         // retries) sees the same user config; the next call re-reads the file.
-        const result = await withConfigSnapshot(() =>
-          traceSpan('tool', tool.name, args[0], () => originalExecute(...args)));
+        const tracedExecute = (...a: Parameters<typeof originalExecute>) =>
+          traceSpan('tool', tool.name, a[0], () => originalExecute(...a));
+        const result = await wrapToolExecute(tracedExecute)(...args);
 
         // Track usage (fire and forget, don't block)
         if (isTrackingEnabled()) {

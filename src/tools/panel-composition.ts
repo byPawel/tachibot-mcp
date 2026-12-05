@@ -26,11 +26,13 @@ export function formatComposition(args: {
   participants: CompositionParticipant[];
   judge: string | null;
   dropped: CompositionDrop[];
+  notes?: string[];
 }): string {
   const lines = [
     `PANEL COMPOSITION: ${args.participants.length > 0 ? args.participants.map((p) => `${p.label} [${p.model}]`).join(", ") : "none"}`,
     `JUDGE: ${args.judge ?? "none (no verdict)"}`,
     ...args.dropped.map((d) => `NOT RUN: ${d.name} - ${d.reason}`),
+    ...(args.notes ?? []),
   ];
   return lines.join("\n");
 }

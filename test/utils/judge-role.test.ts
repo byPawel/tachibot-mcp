@@ -97,3 +97,13 @@ describe("runJudge role order", () => {
     expect(mockGemini).not.toHaveBeenCalled();
   });
 });
+
+describe("unreachable second judge", () => {
+  test("no key for the second judge: it is not called and no swap is emitted", async () => {
+    delete process.env.OPENAI_API_KEY;
+    mockGemini.mockResolvedValue("[Gemini error: 503]");
+    const r = await runJudge("p", "s");
+    expect(r.text).toBeNull();
+    expect(mockOpenAI).not.toHaveBeenCalled();
+  });
+});

@@ -22,7 +22,7 @@ import { callGrokEnhanced, GrokModel } from "./grok-enhanced.js";
 import { callPerplexity } from "./perplexity-tools.js";
 import { callOpenRouter, OpenRouterModel } from "./openrouter-tools.js";
 import { callOpenAI, isOpenAIAvailable, openaiSearchTool } from "./openai-tools.js";
-import { searchProviderChain } from "../config/roles.js";
+import { searchProviderChain, resolveRole, detectKeys, providerReachable } from "../config/roles.js";
 import { isProviderFailure } from "../utils/provider-failure.js";
 import { OPENAI_MODELS } from "../config/model-constants.js";
 import { FORMAT_INSTRUCTION } from "../utils/format-constants.js";
@@ -154,7 +154,12 @@ const getModeIcon = (mode: Mode): string => ({
  * order. Advances on a thrown error and on a returned provider-failure string.
  */
 async function researchHandler(query: string): Promise<string> {
-  const chain = searchProviderChain();
+  // Role unset (default): the long-standing order Grok -> Perplexity -> Gemini, filtered by
+  // lock-aware availability. A role set by env or config drives the chain instead.
+  const keys = detectKeys();
+  const chain = resolveRole("search").source === "default"
+    ? (["grok", "perplexity", "gemini"] as const).filter((p) => providerReachable(p, keys))
+    : searchProviderChain();
   if (chain.length === 0) {
     return "[No search provider configured. Set PERPLEXITY_API_KEY, GROK_API_KEY, OPENAI_API_KEY or GOOGLE_API_KEY, or run `doctor`.]";
   }

@@ -15,7 +15,7 @@ import { callLocal } from "./local-tools.js";
 import { callGemini } from "./gemini-tools.js";
 import { GEMINI_MODELS, OPENAI_MODELS } from "../config/model-constants.js";
 import type { UserConfig } from "../config/user-config.js";
-import { resolveRole, detectKeys, jurorReachability } from "../config/roles.js";
+import { resolveRole, detectKeys, jurorReachability, topUpJurors } from "../config/roles.js";
 import { getLocalLLMModel } from "../utils/api-keys.js";
 import { answeredModel, formatComposition, type CompositionDrop } from "./panel-composition.js";
 import { FORMAT_INSTRUCTION } from "../utils/format-constants.js";
@@ -250,13 +250,23 @@ export const juryTool = defineModelTool({
     // the composition instead (visible, not a silent shrink of the panel).
     const keys = detectKeys();
     const notRun: CompositionDrop[] = [];
-    const callable = validJurors.filter((name) => {
+    let callable = validJurors.filter((name) => {
       const r = jurorReachability(name, keys);
       if (!r.ok) notRun.push({ name, reason: r.reason ?? "unavailable" });
       return r.ok;
     });
+    // A default panel that lost jurors to missing keys or the lock is topped up from the
+    // other reachable jurors (fixed order), and the composition says so.
+    const notes: string[] = [];
+    if (!args.jurors && callable.length < 2) {
+      const topped = topUpJurors(callable, keys);
+      if (topped.added.length > 0) {
+        callable = topped.jurors;
+        notes.push(`default panel topped up with: ${topped.added.join(", ")}`);
+      }
+    }
     if (callable.length === 0) {
-      return `[Jury failed: no juror is reachable.\n${formatComposition({ participants: [], judge: null, dropped: notRun })}\nRun \`doctor\` to check provider keys.]`;
+      return `[Jury failed: no juror is reachable.\n${formatComposition({ participants: [], judge: null, dropped: notRun, notes })}\nRun \`doctor\` to check provider keys.]`;
     }
 
     const question = args.context
@@ -366,6 +376,7 @@ ${JUDGE_FORMAT_EXCEPTION}`;
         ...notRun,
         ...dropped.map((j) => ({ name: j.name, reason: "provider error or quota" })),
       ],
+      notes,
     });
     const jurorSummary = [
       ...liveJurors.map((j, i) => `- ${String.fromCharCode(65 + i)}: ${j.label}`),

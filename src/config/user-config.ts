@@ -247,6 +247,11 @@ export async function withConfigSnapshot<T>(fn: () => Promise<T>): Promise<T> {
   return snapshotStore.run({ result }, fn);
 }
 
+/** Wrap a tool's execute so every call runs in its own config snapshot (one choke point). */
+export function wrapToolExecute<A extends unknown[], R>(fn: (...args: A) => Promise<R>): (...args: A) => Promise<R> {
+  return (...args: A) => withConfigSnapshot(() => fn(...args));
+}
+
 export function currentConfig(): UserConfig {
   return loadUserConfig().config;
 }

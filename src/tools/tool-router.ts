@@ -4,6 +4,7 @@
  */
 
 import { z } from "zod";
+import { isWebSearchAllowed } from "../utils/provider-lock.js";
 import { selectSearchProvider } from "../config/roles.js";
 import { hasGrokApiKey, hasOpenAIApiKey, hasPerplexityApiKey, hasGeminiApiKey, hasOpenRouterApiKey } from "../utils/api-keys.js";
 
@@ -239,7 +240,7 @@ export class ToolRouter {
           costTier: "medium",
           speedTier: "medium",
           qualityTier: "good",
-          checkAvailability: () => hasOpenAIApiKey()
+          checkAvailability: () => hasOpenAIApiKey() && isWebSearchAllowed()
         },
         {
           name: "gemini_search",

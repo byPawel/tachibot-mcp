@@ -117,9 +117,10 @@ export const doctorTool = defineModelTool({
     const hiddenByProvider: string[] = [];
     for (const g of PROVIDER_GROUPS) {
       gatedTotal += g.tools.length;
-      if (!g.available()) {
-        gatedHidden += g.tools.length;
-        hiddenByProvider.push(`  ✗ ${g.label}: ${g.tools.length} tool(s) hidden (set ${g.envHint})`);
+      const hidden = g.hiddenCount ? g.hiddenCount() : g.available() ? 0 : g.tools.length;
+      if (hidden > 0) {
+        gatedHidden += hidden;
+        hiddenByProvider.push(`  ✗ ${g.label}: ${hidden} tool(s) hidden (set ${g.envHint})`);
       }
     }
     const gatedVisible = gatedTotal - gatedHidden;

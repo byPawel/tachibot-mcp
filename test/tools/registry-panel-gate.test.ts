@@ -67,3 +67,34 @@ describe("panel registration", () => {
     expect(b).toEqual(a);
   });
 });
+
+describe("jury capability is decided over every reachable juror", () => {
+  test("lock + Azure + a local model: canRunPanel(jury) is ok and the jury registers", async () => {
+    Object.assign(process.env, {
+      TACHI_PROVIDER_LOCK: "azure", AZURE_OPENAI_ENDPOINT: "https://res.openai.azure.com", AZURE_OPENAI_API_KEY: "az",
+      LOCAL_LLM_BASE_URL: "http://localhost:11434/v1",
+    });
+    const { canRunPanel } = await import("../../src/config/roles.js");
+    expect(canRunPanel("jury").ok).toBe(true);
+    expect(await buildRegistry()).toContain("jury");
+  });
+
+  test("Gemini + OpenAI + Perplexity keys: ok and registers (default panel has only openai)", async () => {
+    Object.assign(process.env, { GOOGLE_API_KEY: "g", OPENAI_API_KEY: "o", PERPLEXITY_API_KEY: "p" });
+    const { canRunPanel } = await import("../../src/config/roles.js");
+    expect(canRunPanel("jury").ok).toBe(true);
+    expect(await buildRegistry()).toContain("jury");
+  });
+
+  test("the jury role value does not change registration", async () => {
+    Object.assign(process.env, { OPENAI_API_KEY: "o", PERPLEXITY_API_KEY: "p", TACHI_JURY_DEFAULT: "grok,kimi" });
+    expect(await buildRegistry()).toContain("jury");
+  });
+
+  test("doctor does not report registered panels as hidden", async () => {
+    Object.assign(process.env, { OPENAI_API_KEY: "o", PERPLEXITY_API_KEY: "p" });
+    const { doctorTool } = await import("../../src/tools/doctor-tool.js");
+    const out = String(await doctorTool.execute({} as any, { log: { info: () => {} } }));
+    expect(out).not.toMatch(/Panels: \d+ tool\(s\) hidden/);
+  });
+});

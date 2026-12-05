@@ -128,7 +128,7 @@ export function validateRoleValue(id: string, value: string): string | null {
   if (!role) return `unknown role "${id}"`;
   if (role.watchOnly) return `${id} is watch-only and cannot be set`;
   if (role.kind === "choice") {
-    return role.choices!.includes(value) ? null : `${id} must be one of: ${role.choices!.join(", ")} (got "${value}")`;
+    return role.choices!.includes(value.toLowerCase()) ? null : `${id} must be one of: ${role.choices!.join(", ")} (got "${value}")`;
   }
   if (role.kind === "list") {
     const items = parseList(value);
@@ -254,6 +254,25 @@ const JUROR_PROVIDER: Record<string, Reachable> = {
   perplexity: "perplexity", minimax: "openrouter", deepseek: "openrouter", glm: "openrouter",
   stepfun: "openrouter", local: "local",
 };
+
+/** Order used to top up a default panel that has fewer than 2 reachable jurors. */
+export const JUROR_TOP_UP_ORDER = ["grok", "deepseek", "kimi", "openai", "glm", "minimax", "qwen_reason", "perplexity", "local"] as const;
+
+/** Every juror name that is reachable with `keys`. */
+export function reachableJurors(keys: KeySet = detectKeys()): string[] {
+  return Object.keys(JUROR_PROVIDER).filter((j) => reachable(JUROR_PROVIDER[j], keys));
+}
+
+/** Top `jurors` up from the other reachable jurors (fixed order) to at most 4. */
+export function topUpJurors(jurors: string[], keys: KeySet = detectKeys()): { jurors: string[]; added: string[] } {
+  const out = [...jurors];
+  const added: string[] = [];
+  for (const j of JUROR_TOP_UP_ORDER) {
+    if (out.length >= 4) break;
+    if (!out.includes(j) && reachable(JUROR_PROVIDER[j], keys)) { out.push(j); added.push(j); }
+  }
+  return { jurors: out, added };
+}
 
 /** Whether one juror can be called, and if not why (never throws; unknown names are unreachable). */
 export function jurorReachability(name: string, keys: KeySet = detectKeys()): { ok: boolean; reason?: string } {
@@ -394,7 +413,10 @@ export function canRunPanel(
     participants = REVIEW_PANELS[panel].filter((p) => reachable(p.provider, keys)).map((p) => p.name);
   }
   const min = PANEL_MIN[panel];
-  if (participants.length < min) {
+  // The jury runs on ANY reachable jurors (a thin default panel is topped up), so capability
+  // is decided over all of them, not over the `jury` role's default list.
+  const count = panel === "jury" ? reachableJurors(keys).length : participants.length;
+  if (count < min) {
     return { ok: false, reason: `needs ${min} participant${min === 1 ? "" : "s"}`, participants, judge };
   }
   if (!judge) return { ok: false, reason: "no judge available", participants, judge };

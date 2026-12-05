@@ -16,7 +16,7 @@ jest.unstable_mockModule(GEMINI_MODULE, () => ({ ...realGemini, callGemini: mock
 jest.unstable_mockModule(OPENAI_MODULE, () => ({ callOpenAI: mockOpenAI }));
 
 const { getDefaultJurors, DEFAULT_JURORS, JUROR_REGISTRY, juryTool } = await import("../../src/tools/jury-tool.js");
-const { EMPTY_USER_CONFIG, withConfigSnapshot, saveUserConfig } = await import("../../src/config/user-config.js");
+const { EMPTY_USER_CONFIG, wrapToolExecute, saveUserConfig } = await import("../../src/config/user-config.js");
 
 describe("getDefaultJurors", () => {
   test("default panel comes from the role", () => {
@@ -58,6 +58,7 @@ afterEach(() => {
   for (const name of Object.keys(realCalls)) JUROR_REGISTRY[name].call = realCalls[name];
   fs.rmSync(dir, { recursive: true, force: true });
 });
+const snapshotRun = () => wrapToolExecute(run)();
 const called = (name: string) => (JUROR_REGISTRY[name].call as jest.Mock).mock.calls.length;
 
 describe("jury run", () => {
@@ -120,7 +121,7 @@ describe("jury run", () => {
       saveUserConfig({ ...EMPTY_USER_CONFIG, roles: { jury: "glm,deepseek", judge: "openai" } }, file);
       return "grok take";
     });
-    await withConfigSnapshot(() => run());
+    await snapshotRun();
     expect(called("grok")).toBe(1);
     expect(called("kimi")).toBe(1);
     expect(called("glm")).toBe(0);
@@ -128,10 +129,29 @@ describe("jury run", () => {
     expect(mockOpenAI).not.toHaveBeenCalled();
 
     mockGemini.mockClear();
-    await withConfigSnapshot(() => run());
+    await snapshotRun();
     expect(called("glm")).toBe(1);
     expect(called("deepseek")).toBe(1);
     expect(mockOpenAI).toHaveBeenCalledTimes(1); // the new config's judge
     expect(mockGemini).not.toHaveBeenCalled();
+  });
+
+  test("a default panel left with fewer than 2 reachable jurors is topped up and says so", async () => {
+    // only openai and perplexity are reachable; the default panel is grok,deepseek,kimi,openai
+    for (const k of ["XAI_API_KEY", "OPENROUTER_API_KEY"]) delete process.env[k];
+    process.env.PERPLEXITY_API_KEY = "p";
+    const out = await run();
+    expect(called("openai")).toBe(1);
+    expect(called("perplexity")).toBe(1);
+    expect(called("grok")).toBe(0);
+    expect(out).toContain("default panel topped up with: perplexity");
+  });
+
+  test("an explicit juror list is never topped up", async () => {
+    for (const k of ["XAI_API_KEY", "OPENROUTER_API_KEY"]) delete process.env[k];
+    process.env.PERPLEXITY_API_KEY = "p";
+    const out = await run({ jurors: "openai" });
+    expect(called("perplexity")).toBe(0);
+    expect(out).not.toContain("topped up");
   });
 });

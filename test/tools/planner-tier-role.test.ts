@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { getPlannerTier, ALL_WORKFLOW_STEPS } from "../../src/tools/planner-tools.js";
+import { validateRoleValue } from "../../src/config/roles.js";
 import { EMPTY_USER_CONFIG, saveUserConfig } from "../../src/config/user-config.js";
 
 let saved: Record<string, string | undefined> = {};
@@ -40,4 +41,9 @@ test("env beats config", () => {
   saveUserConfig({ ...EMPTY_USER_CONFIG, roles: { planner: "standard" } }, file);
   process.env.TACHI_PLANNER_TIER = "quality";
   expect(getPlannerTier()).toBe("quality");
+});
+test("validateRoleValue folds case for choice roles", () => {
+  expect(validateRoleValue("planner", "STANDARD")).toBeNull();
+  expect(validateRoleValue("judge", "OpenAI")).toBeNull();
+  expect(validateRoleValue("planner", "turbo")).not.toBeNull();
 });

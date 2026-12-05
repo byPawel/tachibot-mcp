@@ -28,7 +28,7 @@ const { openaiSearchTool } = await import("../../src/tools/openai-tools.js");
 const { getTachiTools } = await import("../../src/tools/tachi-tool.js");
 
 const KEY_ENV = ["PERPLEXITY_API_KEY", "XAI_API_KEY", "GROK_API_KEY", "OPENAI_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY",
-  "OPENROUTER_API_KEY", "TACHI_SEARCH", "DEFAULT_SEARCH_PROVIDER", "TACHI_PROVIDER_LOCK", "TACHI_OPENAI_TRANSPORT", "TACHI_CONFIG_FILE"];
+  "OPENROUTER_API_KEY", "TACHI_SEARCH", "DEFAULT_SEARCH_PROVIDER", "TACHI_PROVIDER_LOCK", "TACHI_OPENAI_TRANSPORT", "TACHI_CONFIG_FILE", "AZURE_OPENAI_ENDPOINT", "AZURE_OPENAI_API_KEY", "AZURE_ALLOW_WEB_SEARCH"];
 const KEYMAP = { perplexity: "PERPLEXITY_API_KEY", grok: "XAI_API_KEY", openai: "OPENAI_API_KEY", gemini: "GOOGLE_API_KEY" } as const;
 let saved: Record<string, string | undefined> = {};
 let dir: string;
@@ -73,6 +73,13 @@ describe("tool router SEARCH", () => {
     setKeys({ grok: true, perplexity: true });
     process.env.TACHI_SEARCH = "grok";
     expect(toolRouter.getBestTool(ToolCategory.SEARCH, "perplexity")?.name).toBe("perplexity_ask");
+  });
+  test("openai_search is not offered under the lock without web search opt-in", () => {
+    Object.assign(process.env, { TACHI_PROVIDER_LOCK: "azure", AZURE_OPENAI_ENDPOINT: "https://r.openai.azure.com", AZURE_OPENAI_API_KEY: "az" });
+    expect(toolRouter.getBestTool(ToolCategory.SEARCH)).toBeNull();
+    process.env.AZURE_ALLOW_WEB_SEARCH = "1";
+    expect(toolRouter.getBestTool(ToolCategory.SEARCH)?.name).toBe("openai_search");
+    delete process.env.AZURE_ALLOW_WEB_SEARCH;
   });
   test("router no longer offers the unregistered perplexity_research", () => {
     expect(searchToolNames()).not.toContain("perplexity_research");
@@ -171,6 +178,27 @@ describe("tachi research mode", () => {
     process.env.TACHI_SEARCH = "gemini";
     mockGemini.mockResolvedValue("gemini answer");
     expect(await research()).toContain("gemini answer");
+  });
+  test("role unset: the base order, Grok first, then Perplexity, then Gemini", async () => {
+    setKeys({ grok: true, perplexity: true, gemini: true });
+    mockGrok.mockResolvedValue({ content: "grok answer" });
+    expect(await research()).toContain("grok answer");
+    expect(mockPerplexity).not.toHaveBeenCalled();
+    mockGrok.mockRejectedValue(new Error("x"));
+    mockPerplexity.mockRejectedValue(new Error("y"));
+    mockGemini.mockResolvedValue("gemini answer");
+    expect(await research()).toContain("gemini answer");
+  });
+  test("role unset: openai is never in the default chain", async () => {
+    setKeys({ openai: true });
+    expect(await research()).toMatch(/No search provider configured/);
+  });
+  test("TACHI_SEARCH=perplexity puts Perplexity first even with Grok present", async () => {
+    setKeys({ grok: true, perplexity: true });
+    process.env.TACHI_SEARCH = "perplexity";
+    mockPerplexity.mockResolvedValue("perplexity answer");
+    expect(await research()).toContain("perplexity answer");
+    expect(mockGrok).not.toHaveBeenCalled();
   });
   test("no search provider configured returns the message without a call", async () => {
     expect(await research()).toMatch(/No search provider configured/);

@@ -112,8 +112,8 @@ export async function runJudge(
     console.error(`💀 [Judge] ${first} unavailable and model fallback is off (TACHI_MODEL_FALLBACK)`);
     return { text: null, judge: null, degraded: true };
   }
-  if (keys.locked && !providerReachable(second, keys)) {
-    console.error(`💀 [Judge] ${first} unavailable and ${second} is blocked by the provider lock`);
+  if (!providerReachable(second, keys)) {
+    console.error(`💀 [Judge] ${first} unavailable and ${second} is not reachable (${keys.locked ? "provider lock" : "no key"})`);
     return { text: null, judge: null, degraded: true };
   }
   const secondModel = second === "openai" ? OPENAI_MODELS.SOL : GEMINI_MODELS.GEMINI_3_PRO;
