@@ -87,7 +87,7 @@ const isNewer = (cand: CatalogModel | undefined, pinned: CatalogModel | undefine
   cand?.created !== undefined && pinned?.created !== undefined && cand.created > pinned.created;
 
 function candidateFor(role: RoleDef, byId: Map<string, CatalogModel>, bySlug: Map<string, CatalogModel>, catalog: CatalogModel[]):
-  { id: string; row?: CatalogModel; via: "alias" | "family" } | null {
+  { id: string; row?: CatalogModel; via: "alias" | "family"; newer: boolean } | null {
   const prefix = role.listingPrefix ?? "";
   const pinnedId = prefix + role.pinned;
   const pinned = byId.get(pinnedId);

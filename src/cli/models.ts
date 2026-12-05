@@ -82,6 +82,7 @@ async function runProbe(id: string, out: (s: string) => void, io?: Partial<Model
   if (!key) { out("OPENROUTER_API_KEY is not set; --probe needs it"); return 1; }
   const doFetch = io?.fetchImpl ?? globalThis.fetch;
   const headers = { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
+  const row = readCatalogCache(io?.file)?.models.find((m) => m.id === id);
   const started = Date.now();
   let url: string;
   let body: Record<string, unknown>;
@@ -96,7 +97,6 @@ async function runProbe(id: string, out: (s: string) => void, io?: Partial<Model
     url = JEV_API_URL;
     body = built.body;
   } else {
-    const row = readCatalogCache(io?.file)?.models.find((m) => m.id === id);
     url = "https://openrouter.ai/api/v1/chat/completions";
     body = { model: id, max_tokens: 16, messages: [{ role: "user", content: "Reply with OK" }] };
     if (row?.supportedParameters.includes("reasoning")) body.reasoning_effort = "low";
@@ -107,13 +107,19 @@ async function runProbe(id: string, out: (s: string) => void, io?: Partial<Model
     const data: any = await res.json().catch(() => null);
     const cost = data?.usage?.cost;
     out(`probe ${id}: HTTP ${res.status}  answered by: ${data?.model ?? "n/a"}  latency: ${latency} ms  cost: ${cost ?? "n/a"}`);
-    if (res.ok && typeof data?.model === "string" && data.model !== id) {
+    if (res.ok && typeof data?.model === "string" && !isRequestedModel(data.model, id, row?.canonicalSlug)) {
       out(`  answered by ${data.model} — NOT the requested ${id}`);
     }
     if (!res.ok) out(`  error: ${String(data?.error?.message ?? "request failed").slice(0, 300)}`);
     return res.ok ? 0 : 1;
   } catch (e) {
-    out(`probe ${id} failed: ${(e instanceof Error ? e.message : String(e)).replaceAll(key, "[key]")}`);
+    out(`probe ${id} failed: ${(e instanceof Error ? e.message : String(e)).split(key).join("[key]")}`);
     return 1;
   }
+}
+
+/** The answering model is normally a dated canonical id (`<id>-YYYYMMDD`), not the requested id. */
+function isRequestedModel(answered: string, id: string, canonicalSlug?: string): boolean {
+  if (answered === id || (canonicalSlug !== undefined && answered === canonicalSlug)) return true;
+  return answered.startsWith(`${id}-`) && /^\d{8}$/.test(answered.slice(id.length + 1));
 }

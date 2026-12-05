@@ -134,3 +134,19 @@ test("probe flags an answer from a different model than requested", async () => 
   await runModelsCli(["--probe", "z-ai/glm-5.4"], { out: (s) => lines.push(s), file, fetchImpl: f });
   expect(lines.join("\n")).toContain("answered by z-ai/glm-5.3 — NOT the requested z-ai/glm-5.4");
 });
+
+test("probe accepts dated canonical ids of the requested model", async () => {
+  process.env.OPENROUTER_API_KEY = "sk-or-secret-123";
+  for (const [id, answered] of [["z-ai/glm-5.3", "z-ai/glm-5.3-20260816"], ["typesafe/jev-1.13", "typesafe/jev-1.13-20260917"]]) {
+    const f = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ model: answered }) })) as any;
+    const lines: string[] = [];
+    await runModelsCli(["--probe", id], { out: (s) => lines.push(s), file, fetchImpl: f });
+    expect(lines.join("\n")).not.toContain("NOT the requested");
+  }
+  // canonical slug from the cache row
+  await refreshCatalog({ file, fetchImpl: okFetch(bigListing(60, [row("a/b", { canonical_slug: "a/b-special" })])) });
+  const f = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ model: "a/b-special" }) })) as any;
+  const lines: string[] = [];
+  await runModelsCli(["--probe", "a/b"], { out: (s) => lines.push(s), file, fetchImpl: f });
+  expect(lines.join("\n")).not.toContain("NOT the requested");
+});
