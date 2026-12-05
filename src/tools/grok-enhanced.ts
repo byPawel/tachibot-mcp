@@ -442,6 +442,18 @@ export const grokFunctionTool = {
   }
 };
 
+/** Pure prompt builder for grok_search — exported for tests and `tachibot config prompts`. */
+export function buildGrokSearchPrompt(query: string, maxSearchResults: number, recency: string): string {
+  const recencyPrompt = recency !== "all"
+    ? `Focus on information from the last ${recency}.`
+    : "";
+  return `You are Grok 4.7 with live search. Search for: "${query}".
+${recencyPrompt}
+Provide concise, factual results with sources.
+Limit search to ${maxSearchResults} sources for cost control.
+${FORMAT_INSTRUCTION}`;
+}
+
 /**
  * Cost-optimized Live Search Tool
  */
@@ -460,18 +472,10 @@ export const grokSearchTool = {
   }),
   execute: async (args: any, { log, reportProgress }: any) => {
     const { query, sources = [{ type: "web" }], max_search_results = 20, recency = "all" } = args;
-    const recencyPrompt = recency !== "all"
-      ? `Focus on information from the last ${recency}.`
-      : "";
-
     const messages = [
       {
         role: "system",
-        content: `You are Grok 4.7 with live search. Search for: "${query}".
-${recencyPrompt}
-Provide concise, factual results with sources.
-Limit search to ${max_search_results} sources for cost control.
-${FORMAT_INSTRUCTION}`
+        content: buildGrokSearchPrompt(query, max_search_results, recency)
       },
       {
         role: "user",

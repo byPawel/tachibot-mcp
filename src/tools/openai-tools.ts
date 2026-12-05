@@ -825,6 +825,11 @@ ${FORMAT_INSTRUCTION}`
  * Call OpenAI Responses API with web_search tool enabled
  * Uses the sol tier with real-time web search capability
  */
+/** Pure prompt builder for openai_search — exported for tests and `tachibot config prompts`. */
+export function buildOpenAISearchPrompt(currentDate: string): string {
+  return `You are a helpful research assistant with real-time web search capability. Today is ${currentDate}. Search the web to provide accurate, up-to-date information with citations. Always include sources.`;
+}
+
 async function callOpenAIWithSearch(
   query: string,
   options: {
@@ -873,7 +878,7 @@ async function callOpenAIWithSearch(
     input: [
       {
         role: "system",
-        content: `You are a helpful research assistant with real-time web search capability. Today is ${currentDate}. Search the web to provide accurate, up-to-date information with citations. Always include sources.`,
+        content: buildOpenAISearchPrompt(currentDate),
       },
       {
         role: "user",

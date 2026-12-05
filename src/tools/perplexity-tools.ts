@@ -100,6 +100,11 @@ export async function callPerplexity(
   }
 }
 
+/** Pure prompt builder for perplexity_ask — exported for tests and `tachibot config prompts`. */
+export function buildPerplexityAskPrompt(currentDate: string): string {
+  return `Research assistant. Today: ${currentDate}. Provide accurate info with sources.${FORMAT_INSTRUCTION}`;
+}
+
 /**
  * Perplexity Ask Tool
  * Search the web and retrieve up-to-date information
@@ -134,7 +139,7 @@ export const perplexityAskTool = defineModelTool({
     const messages = [
       {
         role: "system",
-        content: `Research assistant. Today: ${currentDate}. Provide accurate info with sources.${FORMAT_INSTRUCTION}`
+        content: buildPerplexityAskPrompt(currentDate)
       },
       {
         role: "user",

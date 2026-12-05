@@ -49,6 +49,26 @@ const JUROR_MAX_TOKENS = 8000;
 // judge runner can share it without importing this module (which would be a cycle).
 export { isProviderFailure };
 
+/** System prompt text per juror (before the shared format block). Each juror keeps a distinct brief. */
+const JUROR_PROMPT_BODIES: Record<string, string> = {
+  grok: `You are a first-principles analyst. Be direct, pragmatic, and opinionated.`,
+  openai: `You are an analytical reasoner. Consider tradeoffs, edge cases, and nuance.`,
+  qwen: `You are Qwen3-Coder-Next, an expert coder. Focus on implementation, code quality, and practical details.`,
+  qwen_reason: `You are Qwen3.8-Max, Alibaba's flagship reasoning model. Apply rigorous formal reasoning.`,
+  kimi: `You are Kimi K3. Think step-by-step. Decompose problems. Find edge cases.`,
+  perplexity: `You are a research assistant. Find real-world evidence, best practices, and cite sources.`,
+  minimax: `You are MiniMax M3, an agentic model built for long-horizon multi-step work (1M context, MSA sparse attention). Focus on practical execution and step-by-step plans.`,
+  deepseek: `You are DeepSeek V4 Pro, an open-weight frontier reasoning model (top AIME/GPQA). Reason rigorously, show the chain, then conclude.`,
+  glm: `You are Zhipu GLM-5.3, a frontier open-weights agentic model (1M ctx, top long-horizon coding). Plan, reason through tool-use/steps, then give a decisive verdict.`,
+  stepfun: `You are StepFun Step 5, an efficient frontier reasoning model. Reason tightly, then conclude.`,
+  local: `You are a local open-weights model acting as an independent juror. Be rigorous and concise.`,
+};
+
+/** Pure prompt builder for a juror — exported for tests and `tachibot config prompts`. */
+export function jurorSystemPrompt(name: string): string {
+  return `${JUROR_PROMPT_BODIES[name]} ${FORMAT_INSTRUCTION}`;
+}
+
 // Available juror models and how to call them
 export const JUROR_REGISTRY: Record<string, {
   label: string;
@@ -62,7 +82,7 @@ export const JUROR_REGISTRY: Record<string, {
     role: "Analyze from first principles. Be direct and opinionated. Cut through assumptions.",
     model: () => GrokModel.GROK_4_7,
     call: async (q) => callGrok([
-      { role: "system", content: `You are a first-principles analyst. Be direct, pragmatic, and opinionated. ${FORMAT_INSTRUCTION}` },
+      { role: "system", content: jurorSystemPrompt("grok") },
       { role: "user", content: q }
     ], undefined, 0.7, JUROR_MAX_TOKENS),
   },
@@ -71,7 +91,7 @@ export const JUROR_REGISTRY: Record<string, {
     role: "Provide nuanced analytical reasoning. Consider multiple angles and tradeoffs.",
     model: () => getJuryOpenAIModel(),
     call: async (q) => callOpenAI([
-      { role: "system", content: `You are an analytical reasoner. Consider tradeoffs, edge cases, and nuance. ${FORMAT_INSTRUCTION}` },
+      { role: "system", content: jurorSystemPrompt("openai") },
       { role: "user", content: q }
     ], getJuryOpenAIModel(), 0.7, JUROR_MAX_TOKENS, "high"),
   },
@@ -80,7 +100,7 @@ export const JUROR_REGISTRY: Record<string, {
     role: "Focus on code quality, implementation details, and logical rigor.",
     model: () => effectiveOpenRouterModel(OpenRouterModel.QWEN3_CODER_NEXT).id,
     call: async (q) => callOpenRouter([
-      { role: "system", content: `You are Qwen3-Coder-Next, an expert coder. Focus on implementation, code quality, and practical details. ${FORMAT_INSTRUCTION}` },
+      { role: "system", content: jurorSystemPrompt("qwen") },
       { role: "user", content: q }
     ], OpenRouterModel.QWEN3_CODER_NEXT, 0.3, JUROR_MAX_TOKENS),
   },
@@ -89,7 +109,7 @@ export const JUROR_REGISTRY: Record<string, {
     role: "Apply rigorous mathematical and formal reasoning.",
     model: () => effectiveOpenRouterModel(OpenRouterModel.QWEN3_8_MAX).id,
     call: async (q) => callOpenRouter([
-      { role: "system", content: `You are Qwen3.8-Max, Alibaba's flagship reasoning model. Apply rigorous formal reasoning. ${FORMAT_INSTRUCTION}` },
+      { role: "system", content: jurorSystemPrompt("qwen_reason") },
       { role: "user", content: q }
       // Effort MUST be set explicitly: Qwen3.8-Max's default behaves like "high"
       // (~5 min/call), and the panel waits on its slowest juror. "medium" answers
@@ -101,7 +121,7 @@ export const JUROR_REGISTRY: Record<string, {
     role: "Think step-by-step. Decompose the problem. Find edge cases others miss.",
     model: () => effectiveOpenRouterModel(OpenRouterModel.KIMI_K3).id,
     call: async (q) => callOpenRouter([
-      { role: "system", content: `You are Kimi K3. Think step-by-step. Decompose problems. Find edge cases. ${FORMAT_INSTRUCTION}` },
+      { role: "system", content: jurorSystemPrompt("kimi") },
       { role: "user", content: q }
     ], OpenRouterModel.KIMI_K3, 0.4, JUROR_MAX_TOKENS, { top_p: 0.9 }, 240000),
   },
@@ -112,7 +132,7 @@ export const JUROR_REGISTRY: Record<string, {
     call: async (q) => {
       const { callPerplexity, PerplexityModel } = await import("./perplexity-tools.js");
       return callPerplexity([
-        { role: "system", content: `You are a research assistant. Find real-world evidence, best practices, and cite sources. ${FORMAT_INSTRUCTION}` },
+        { role: "system", content: jurorSystemPrompt("perplexity") },
         { role: "user", content: q }
       ], PerplexityModel.SONAR_PRO);
     },
@@ -122,7 +142,7 @@ export const JUROR_REGISTRY: Record<string, {
     role: "Focus on practical execution steps and agentic task planning.",
     model: () => effectiveOpenRouterModel(OpenRouterModel.MINIMAX_M3).id,
     call: async (q) => callOpenRouter([
-      { role: "system", content: `You are MiniMax M3, an agentic model built for long-horizon multi-step work (1M context, MSA sparse attention). Focus on practical execution and step-by-step plans. ${FORMAT_INSTRUCTION}` },
+      { role: "system", content: jurorSystemPrompt("minimax") },
       { role: "user", content: q }
     ], OpenRouterModel.MINIMAX_M3, 0.5, JUROR_MAX_TOKENS),
   },
@@ -131,7 +151,7 @@ export const JUROR_REGISTRY: Record<string, {
     role: "Apply frontier open-weight reasoning. Be rigorous on math, logic chains, and correctness.",
     model: () => effectiveOpenRouterModel(OpenRouterModel.DEEPSEEK_V4_PRO).id,
     call: async (q) => callOpenRouter([
-      { role: "system", content: `You are DeepSeek V4 Pro, an open-weight frontier reasoning model (top AIME/GPQA). Reason rigorously, show the chain, then conclude. ${FORMAT_INSTRUCTION}` },
+      { role: "system", content: jurorSystemPrompt("deepseek") },
       { role: "user", content: q }
     ], OpenRouterModel.DEEPSEEK_V4_PRO, 0.3, JUROR_MAX_TOKENS),
   },
@@ -140,7 +160,7 @@ export const JUROR_REGISTRY: Record<string, {
     role: "Reason as an agent: plan, anticipate failure modes, decide. Strong on tool-use and SWE.",
     model: () => effectiveOpenRouterModel(OpenRouterModel.GLM_5_3).id,
     call: async (q) => callOpenRouter([
-      { role: "system", content: `You are Zhipu GLM-5.3, a frontier open-weights agentic model (1M ctx, top long-horizon coding). Plan, reason through tool-use/steps, then give a decisive verdict. ${FORMAT_INSTRUCTION}` },
+      { role: "system", content: jurorSystemPrompt("glm") },
       { role: "user", content: q }
     ], OpenRouterModel.GLM_5_3, 0.3, JUROR_MAX_TOKENS),
   },
@@ -149,7 +169,7 @@ export const JUROR_REGISTRY: Record<string, {
     role: "Reason efficiently and tightly. Strong on math/AIME-style problems at low cost.",
     model: () => effectiveOpenRouterModel(OpenRouterModel.STEPFUN_5_PREVIEW).id,
     call: async (q) => callOpenRouter([
-      { role: "system", content: `You are StepFun Step 5, an efficient frontier reasoning model. Reason tightly, then conclude. ${FORMAT_INSTRUCTION}` },
+      { role: "system", content: jurorSystemPrompt("stepfun") },
       { role: "user", content: q }
     ], OpenRouterModel.STEPFUN_5_PREVIEW, 0.3, JUROR_MAX_TOKENS),
   },
@@ -167,7 +187,7 @@ export const JUROR_REGISTRY: Record<string, {
     role: "Local open-weights juror running offline at zero token cost.",
     model: () => getLocalLLMModel(),
     call: async (q) => callLocal([
-      { role: "system", content: `You are a local open-weights model acting as an independent juror. Be rigorous and concise. ${FORMAT_INSTRUCTION}` },
+      { role: "system", content: jurorSystemPrompt("local") },
       { role: "user", content: q }
     ], { temperature: 0.5, maxTokens: 4000 }),
   },

@@ -347,6 +347,25 @@ async function callOpenRouterImpl(
   }
 }
 
+const QWEN_CODER_TASK_PROMPTS: Record<string, string> = {
+  generate: "Generate new code according to requirements",
+  review: "Review code for quality, bugs, and improvements",
+  optimize: "Optimize code for performance and efficiency",
+  debug: "Debug and fix issues in the code",
+  refactor: "Refactor code for better structure and maintainability",
+  explain: "Explain how the code works in detail",
+  analyze: "Analyze code for patterns, complexity, architecture, and provide insights"
+};
+
+/** Pure prompt builder for qwen_coder — exported for tests and `tachibot config prompts`. */
+export function buildQwenCoderPrompt(task: string | undefined, language: string | undefined): string {
+  return `You are Qwen3-Coder-Next, an agentic coding model (80B/3B MoE, 262K context, SWE-Bench >70%).
+Task: ${QWEN_CODER_TASK_PROMPTS[task || "analyze"]}
+${language ? `Language: ${language}` : ''}
+Focus on: clean code, best practices, performance, and maintainability.
+${FORMAT_INSTRUCTION}`;
+}
+
 /**
  * Qwen Coder Tool
  * Agentic code generation with Qwen3-Coder-Next (80B/3B MoE, 262K context, SWE-Bench >70%)
@@ -373,21 +392,8 @@ export const qwenCoderTool = defineModelTool({
     language?: string;
     useFree?: boolean
   }, { log, reportProgress }: any) => {
-    const taskPrompts = {
-      generate: "Generate new code according to requirements",
-      review: "Review code for quality, bugs, and improvements",
-      optimize: "Optimize code for performance and efficiency",
-      debug: "Debug and fix issues in the code",
-      refactor: "Refactor code for better structure and maintainability",
-      explain: "Explain how the code works in detail",
-      analyze: "Analyze code for patterns, complexity, architecture, and provide insights"
-    };
 
-    const systemPrompt = `You are Qwen3-Coder-Next, an agentic coding model (80B/3B MoE, 262K context, SWE-Bench >70%).
-Task: ${taskPrompts[(args.task || "analyze") as keyof typeof taskPrompts]}
-${args.language ? `Language: ${args.language}` : ''}
-Focus on: clean code, best practices, performance, and maintainability.
-${FORMAT_INSTRUCTION}`;
+    const systemPrompt = buildQwenCoderPrompt(args.task, args.language);
 
     const userPrompt = args.code
       ? `Code:\n\`\`\`${args.language || ''}\n${args.code}\n\`\`\`\n\nRequest: ${args.query}`
@@ -874,6 +880,24 @@ ${FORMAT_INSTRUCTION}`
   }
 });
 
+const KIMI_CODE_TASK_PROMPTS: Record<string, string> = {
+  generate: "Generate clean, production-ready code",
+  fix: "Fix bugs and issues in the code",
+  review: "Review code for quality, bugs, and improvements",
+  optimize: "Optimize for performance and efficiency",
+  debug: "Debug and identify root causes",
+  refactor: "Refactor for better structure and maintainability"
+};
+
+/** Pure prompt builder for kimi_code — exported for tests and `tachibot config prompts`. */
+export function buildKimiCodePrompt(task: string | undefined, language: string | undefined): string {
+  return `You are Kimi K3, a coding-specialized SWE model. You excel at repo-level code understanding and changes.
+Task: ${KIMI_CODE_TASK_PROMPTS[task || "review"]}
+${language ? `Language: ${language}` : ''}
+Focus: Clean code, correct solutions, minimal changes for fixes. Understand the full repo context when reviewing.
+${FORMAT_INSTRUCTION}`;
+}
+
 /**
  * Kimi Code Tool
  * SWE-focused code generation/fixing with Kimi K3 (2.8T MoE — strong at repo navigation, tools, debugging)
@@ -899,20 +923,8 @@ export const kimiCodeTool = defineModelTool({
     language?: string;
     files?: string[];
   }, { log, reportProgress }: any) => {
-    const taskPrompts: Record<string, string> = {
-      generate: "Generate clean, production-ready code",
-      fix: "Fix bugs and issues in the code",
-      review: "Review code for quality, bugs, and improvements",
-      optimize: "Optimize for performance and efficiency",
-      debug: "Debug and identify root causes",
-      refactor: "Refactor for better structure and maintainability"
-    };
 
-    const systemPrompt = `You are Kimi K3, a coding-specialized SWE model. You excel at repo-level code understanding and changes.
-Task: ${taskPrompts[args.task || "review"]}
-${args.language ? `Language: ${args.language}` : ''}
-Focus: Clean code, correct solutions, minimal changes for fixes. Understand the full repo context when reviewing.
-${FORMAT_INSTRUCTION}`;
+    const systemPrompt = buildKimiCodePrompt(args.task, args.language);
 
     const userPrompt = args.code
       ? `Code:\n\`\`\`${args.language || ''}\n${args.code}\n\`\`\`\n\nRequest: ${args.query}`
@@ -1249,6 +1261,47 @@ ${FORMAT_INSTRUCTION}`
   }
 });
 
+// Task-specific prompts with TECHNIQUE tags and differentiated PROCESS+OUTPUT
+const MINIMAX_CODE_TASK_PROMPTS: Record<string, string> = {
+  generate: `TASK: Generate production-ready code from requirements.
+TECHNIQUE [scot]: Before writing ANY code, reason through the solution in code structures: 1) SEQUENCE — what operations happen in order? 2) BRANCHES — what conditions determine different paths? 3) LOOPS — what repeats, with what termination? 4) DATA FLOW — inputs → transforms → outputs.
+TECHNIQUE [pre_post]: State the contract: preconditions (valid inputs, required state) and postconditions (return guarantees, side effects) before implementing.
+PROCESS: 1. State the contract (pre/post) 2. Reason through structure (sequence/branch/loop) 3. Implement code that mirrors your reasoning 1:1 4. Add inline comments only for non-obvious logic
+OUTPUT: Single fenced code block. If multiple valid approaches exist, state which you chose and why in a one-line comment at the top.`,
+  fix: `TASK: Fix the bug with minimal changes.
+TECHNIQUE [reflexion]: 1) Trace to find root cause, 2) Apply fix, 3) Mentally re-execute the fixed code — does it actually solve the problem? Are there other inputs that would still fail? If yes, revise.
+PROCESS: 1. Identify root cause (state in one sentence) 2. Apply minimal patch — change only what's broken 3. Self-check: re-trace with the original failing input AND one other edge case 4. Revise if self-check finds issues
+OUTPUT: Fixed code in a fenced block. Mark changes with // FIX: comments. Do NOT refactor unrelated code. Confidence: HIGH/MEDIUM/LOW.`,
+  review: `TASK: Review code for bugs, security, and quality.
+TECHNIQUE [systematic_analysis]: Scan layer by layer — correctness first, then security, then performance.
+PROCESS: 1. Correctness: logic errors, off-by-ones, null/undefined paths 2. Security: injection, auth bypass, data exposure 3. Edge cases: empty inputs, concurrency, overflow 4. Performance: unnecessary allocations, O(n) that should be O(1)
+OUTPUT: Numbered findings. Each: [CRITICAL|WARNING|INFO] location → what's wrong → how to fix. If clean, say "No issues found" — don't invent problems.`,
+  optimize: `TASK: Optimize for performance.
+TECHNIQUE [chain_of_thought]: Profile before optimizing. State the bottleneck, then fix it.
+PROCESS: 1. State current time/space complexity 2. Identify the bottleneck (the ONE line/loop that dominates) 3. Apply optimization 4. State new complexity
+OUTPUT: Optimized code in a fenced block. First line: "O(X) → O(Y)" complexity change. If already optimal, say so.`,
+  debug: `TASK: Debug and identify the root cause.
+TECHNIQUE [rubber_duck]: Explain the code line by line to a novice. For each block: what does it do, why is it there, what assumption does it make? Flag any line where your explanation reveals a bug or hidden assumption.
+TECHNIQUE [chain_of_thought]: Then trace execution with a concrete failing input. Track variable state at each step until divergence.
+PROCESS: 1. Walk through code block-by-block (rubber duck) 2. Flag suspicious lines 3. Trace execution with a failing input 4. Identify exact divergence point 5. Provide fix
+OUTPUT: "ROOT CAUSE: [one sentence]" then fixed code with // FIX: comments. Confidence: HIGH/MEDIUM/LOW.`,
+  refactor: `TASK: Refactor for better structure without changing behavior.
+TECHNIQUE [chain_of_thought]: Identify the code smell first, then choose the minimal refactoring that fixes it.
+PROCESS: 1. Name the code smell (duplication, god function, deep nesting, etc.) 2. Plan refactoring (extract/rename/simplify/compose) 3. Apply changes 4. Verify: same inputs → same outputs, same API surface
+OUTPUT: Refactored code in a fenced block. No API/signature changes unless explicitly requested. State what smell was fixed.`
+};
+
+/** Pure prompt builder for minimax_code — exported for tests and `tachibot config prompts`. */
+export function buildMinimaxCodePrompt(task: string | undefined, language: string | undefined): string {
+  const langInstruction = language ? `Language: ${language}. Follow ${language} community conventions.` : '';
+  return `Expert code model. Single-pass: one input → one output. Output consumed by automated toolchain.
+
+${MINIMAX_CODE_TASK_PROMPTS[task || "review"]}
+${langInstruction}
+Code in fenced blocks. No conversational filler. Be precise. If ambiguous, state your assumption and proceed.
+${FORMAT_INSTRUCTION}`;
+}
+
 /**
  * MiniMax Code Tool
  * Single-pass code operations with MiniMax M3 (1M ctx, MSA sparse attention, agentic/coding)
@@ -1274,35 +1327,6 @@ export const minimaxCodeTool = defineModelTool({
     files?: string[];
     language?: string;
   }, { log, reportProgress }: any) => {
-    // Task-specific prompts with TECHNIQUE tags and differentiated PROCESS+OUTPUT
-    const taskPrompts: Record<string, string> = {
-      generate: `TASK: Generate production-ready code from requirements.
-TECHNIQUE [scot]: Before writing ANY code, reason through the solution in code structures: 1) SEQUENCE — what operations happen in order? 2) BRANCHES — what conditions determine different paths? 3) LOOPS — what repeats, with what termination? 4) DATA FLOW — inputs → transforms → outputs.
-TECHNIQUE [pre_post]: State the contract: preconditions (valid inputs, required state) and postconditions (return guarantees, side effects) before implementing.
-PROCESS: 1. State the contract (pre/post) 2. Reason through structure (sequence/branch/loop) 3. Implement code that mirrors your reasoning 1:1 4. Add inline comments only for non-obvious logic
-OUTPUT: Single fenced code block. If multiple valid approaches exist, state which you chose and why in a one-line comment at the top.`,
-      fix: `TASK: Fix the bug with minimal changes.
-TECHNIQUE [reflexion]: 1) Trace to find root cause, 2) Apply fix, 3) Mentally re-execute the fixed code — does it actually solve the problem? Are there other inputs that would still fail? If yes, revise.
-PROCESS: 1. Identify root cause (state in one sentence) 2. Apply minimal patch — change only what's broken 3. Self-check: re-trace with the original failing input AND one other edge case 4. Revise if self-check finds issues
-OUTPUT: Fixed code in a fenced block. Mark changes with // FIX: comments. Do NOT refactor unrelated code. Confidence: HIGH/MEDIUM/LOW.`,
-      review: `TASK: Review code for bugs, security, and quality.
-TECHNIQUE [systematic_analysis]: Scan layer by layer — correctness first, then security, then performance.
-PROCESS: 1. Correctness: logic errors, off-by-ones, null/undefined paths 2. Security: injection, auth bypass, data exposure 3. Edge cases: empty inputs, concurrency, overflow 4. Performance: unnecessary allocations, O(n) that should be O(1)
-OUTPUT: Numbered findings. Each: [CRITICAL|WARNING|INFO] location → what's wrong → how to fix. If clean, say "No issues found" — don't invent problems.`,
-      optimize: `TASK: Optimize for performance.
-TECHNIQUE [chain_of_thought]: Profile before optimizing. State the bottleneck, then fix it.
-PROCESS: 1. State current time/space complexity 2. Identify the bottleneck (the ONE line/loop that dominates) 3. Apply optimization 4. State new complexity
-OUTPUT: Optimized code in a fenced block. First line: "O(X) → O(Y)" complexity change. If already optimal, say so.`,
-      debug: `TASK: Debug and identify the root cause.
-TECHNIQUE [rubber_duck]: Explain the code line by line to a novice. For each block: what does it do, why is it there, what assumption does it make? Flag any line where your explanation reveals a bug or hidden assumption.
-TECHNIQUE [chain_of_thought]: Then trace execution with a concrete failing input. Track variable state at each step until divergence.
-PROCESS: 1. Walk through code block-by-block (rubber duck) 2. Flag suspicious lines 3. Trace execution with a failing input 4. Identify exact divergence point 5. Provide fix
-OUTPUT: "ROOT CAUSE: [one sentence]" then fixed code with // FIX: comments. Confidence: HIGH/MEDIUM/LOW.`,
-      refactor: `TASK: Refactor for better structure without changing behavior.
-TECHNIQUE [chain_of_thought]: Identify the code smell first, then choose the minimal refactoring that fixes it.
-PROCESS: 1. Name the code smell (duplication, god function, deep nesting, etc.) 2. Plan refactoring (extract/rename/simplify/compose) 3. Apply changes 4. Verify: same inputs → same outputs, same API surface
-OUTPUT: Refactored code in a fenced block. No API/signature changes unless explicitly requested. State what smell was fixed.`
-    };
 
     // Temperature per task: precision tasks lower, creative tasks slightly higher
     const taskTemperatures: Record<string, number> = {
@@ -1314,14 +1338,7 @@ OUTPUT: Refactored code in a fenced block. No API/signature changes unless expli
       refactor: 0.2
     };
 
-    const langInstruction = args.language ? `Language: ${args.language}. Follow ${args.language} community conventions.` : '';
-
-    const systemPrompt = `Expert code model. Single-pass: one input → one output. Output consumed by automated toolchain.
-
-${taskPrompts[args.task || "review"]}
-${langInstruction}
-Code in fenced blocks. No conversational filler. Be precise. If ambiguous, state your assumption and proceed.
-${FORMAT_INSTRUCTION}`;
+    const systemPrompt = buildMinimaxCodePrompt(args.task, args.language);
 
     const fileContext = args.files?.length
       ? `\n\nSOURCE CODE:\n${readFilesIntoContext(args.files)}`
