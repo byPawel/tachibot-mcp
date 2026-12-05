@@ -10,6 +10,10 @@ if (process.argv[2] === "init") {
 } else if (process.argv[2] === "trace") {
   const { runTraceCli } = await import("./cli/trace.js");
   await runTraceCli(process.argv.slice(3));
+} else if (process.argv[2] === "config") {
+  const { runConfigCli } = await import("./cli/config.js");
+  await runConfigCli(process.argv.slice(3));
+  process.exit(process.exitCode ?? 0);
 } else {
   // Provider lock: guard fetch BEFORE server-main's static imports run their side effects.
   // (A lock set only in .env is picked up later, by initializeServer in server-main.)
