@@ -21,7 +21,7 @@ import {
 import { validateToolInput, ValidationContext } from "../utils/input-validator.js";
 import { hasGrokApiKey, hasOpenAIApiKey, hasGeminiApiKey, hasPerplexityApiKey, hasOpenRouterApiKey } from "../utils/api-keys.js";
 import { trackToolCall, estimateTokens, isTrackingEnabled } from "../utils/usage-tracker.js";
-import { jevDecideTool, JEV_DEFAULT_MODEL } from "../tools/jev-tool.js";
+import { jevDecideTool, getJevModel } from "../tools/jev-tool.js";
 import { checkStep, NON_STEP_TOOLS } from "./step-guard.js";
 
 // Lazy load OpenRouter for Qwen models
@@ -792,7 +792,7 @@ export async function executeJevStep(input: ToolInput): Promise<ToolExecutionRes
     return fail("'state' is empty — pass the text or object Jev should judge");
   }
 
-  const model = typeof input.model === "string" && input.model ? input.model : JEV_DEFAULT_MODEL;
+  const model = typeof input.model === "string" && input.model ? input.model : getJevModel();
   const refused = checkStep("jev_decide", { model });
   if (refused) return fail(`workflow step refused — ${refused}`);
   const result = String(

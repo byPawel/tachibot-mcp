@@ -325,6 +325,7 @@ async function callOpenRouterImpl(
     const errorMsg = error instanceof Error ? error.message : String(error);
 
     if (overridden) {
+      clearTimeout(timeoutId);
       const hopped = await pinHop(undefined, errorMsg, errorMsg.slice(0, 200));
       if (hopped !== null) return hopped;
       return `[OpenRouter error: ${errorMsg}]`;

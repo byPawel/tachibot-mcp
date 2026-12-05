@@ -16,5 +16,5 @@ test("pins equal the literals they mirror", () => {
   expect(OpenRouterModel.STEPFUN_5_PREVIEW).toBe(PINS.stepfun);
   expect(OpenRouterModel.QWEN3_8_MAX).toBe(PINS.qwenMax);
   expect(OpenRouterModel.QWEN3_CODER_NEXT).toBe(PINS.qwenCoder);
-  expect(Object.values(GROK_MODELS)).toContain(PINS.grok);
+  expect(GROK_MODELS._4_7).toBe(PINS.grok);
 });
