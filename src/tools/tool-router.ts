@@ -5,7 +5,7 @@
 
 import { z } from "zod";
 import { isWebSearchAllowed } from "../utils/provider-lock.js";
-import { selectSearchProvider } from "../config/roles.js";
+import { resolveRole, selectSearchProvider } from "../config/roles.js";
 import { hasGrokApiKey, hasOpenAIApiKey, hasPerplexityApiKey, hasGeminiApiKey, hasOpenRouterApiKey } from "../utils/api-keys.js";
 
 // Tool capability categories
@@ -329,9 +329,10 @@ export class ToolRouter {
     const tools = this.registry[category] || [];
     const availableTools = tools.filter(t => t.checkAvailability());
 
-    // SEARCH follows the `search` role (env > config > pin; falls to the first available
-    // provider when the preferred one has no key) unless the caller named a preference.
-    if (category === ToolCategory.SEARCH && !userPreference) {
+    // SEARCH follows the `search` role when it is set (env or config; falls to the first
+    // available provider when the preferred one has no key) unless the caller named a
+    // preference. Unset, the router keeps its own priority order, like tachi and Scout.
+    if (category === ToolCategory.SEARCH && !userPreference && resolveRole("search").source !== "default") {
       userPreference = selectSearchProvider().provider ?? undefined;
     }
     

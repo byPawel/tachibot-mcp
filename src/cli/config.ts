@@ -15,13 +15,12 @@ import * as readline from "node:readline/promises";
 import {
   ROLES,
   detectKeys,
-  providerReachable,
   resolveEffective,
   resolveRole,
   validateRoleValue,
   type RoleDef,
-  type RoleSource,
 } from "../config/roles.js";
+import { buildRoleRows, type RoleRow } from "../config/role-view.js";
 import { deploymentNameError, getUserConfigPath, loadUserConfig, updateUserConfig, type UserConfig } from "../config/user-config.js";
 import { OPENAI_MODELS } from "../config/model-constants.js";
 import { resolveAzureDeployments } from "../utils/openai-transport.js";
@@ -39,23 +38,7 @@ export interface ConfigIO {
   envFile?: string | null;
 }
 
-export interface RoleRow {
-  id: string;
-  label: string;
-  kind: RoleDef["kind"];
-  /** What is set (env > file > pin): the preferred value. */
-  value: string;
-  source: RoleSource;
-  /** What will actually run after availability and the provider lock; null = nothing can run. */
-  effective: string | null;
-  reason?: string;
-  pinned: string;
-  provider: RoleDef["provider"];
-  keyPresent: boolean;
-  usedBy: string[];
-  watchOnly: boolean;
-  choices?: string[];
-}
+export type { RoleRow } from "../config/role-view.js";
 
 export interface PromptRow {
   role: PromptRole;
@@ -128,29 +111,8 @@ export function buildConfigView(io: ConfigIO): ConfigView {
   const keys = detectKeys(io.env);
   const warnings: string[] = [...loaded.warnings];
 
-  const roles: RoleRow[] = ROLES.map((def) => {
-    const eff = resolveEffective(def.id, keys, io.env, config);
-    warnings.push(...resolveRole(def.id, io.env, config).warnings);
-    // "mixed" roles need the key of the provider currently chosen; a jury needs any listed juror.
-    const keyPresent = def.id === "jury"
-      ? eff.effective !== null
-      : providerReachable(def.provider === "mixed" ? eff.preferred : def.provider, keys);
-    return {
-      id: def.id,
-      label: def.label,
-      kind: def.kind,
-      value: eff.preferred,
-      source: eff.source,
-      effective: eff.effective,
-      ...(eff.reason ? { reason: eff.reason } : {}),
-      pinned: def.pinned,
-      provider: def.provider,
-      keyPresent,
-      usedBy: [...def.usedBy],
-      watchOnly: !!def.watchOnly,
-      ...(def.choices ? { choices: [...def.choices] } : {}),
-    };
-  });
+  const { rows: roles, warnings: roleWarnings } = buildRoleRows(io.env, config, keys);
+  warnings.push(...roleWarnings);
 
   const prompts: PromptRow[] = PROMPT_ROLES.map((role) => {
     const r = resolvePromptVariant(role, io.env, config);
@@ -199,6 +161,7 @@ function roleSection(title: string, rows: RoleRow[], usedByHeader: string): stri
     lines.push(
       `${r.keyPresent ? " " : "!"} ${pad(r.id, wId)}  ${pad(valueOf(r), wVal)}  ${pad(r.source, wSrc)}  ${pad(r.keyPresent ? "ok" : "--", 3)}  ${usedByText(r)}`,
     );
+    if (r.note) lines.push(`    -> ${r.note}`);
     if (r.effective === null) {
       lines.push(`    -> will not run: ${r.reason ?? "unavailable"}`);
     } else if (r.effective !== r.value) {
@@ -248,6 +211,7 @@ export function renderConfigScreen(view: ConfigView): string {
 
   out.push(
     "! = the provider key for that row is missing. 'used by (shares this model)' lists tools on the same pinned model; only the role named in the row is changed by setting it.",
+    "A model id you set that fails to answer falls back once to the pinned model only for the OpenRouter chat model roles (Kimi, DeepSeek, GLM, MiniMax, StepFun, Qwen); Gemini Pro, the jury OpenAI model and Jev fail visibly.",
     "Change: tachibot config set roles.judge openai   ·   Menu: tachibot config   ·   Prompt text: tachibot config prompts <tool>   ·   Which tool for which job: tachibot info",
     `Keys read from: ${view.envFile ? `this shell and the server .env (${tilde(view.envFile)})` : "this shell; no server .env found"}. Keys set only in an MCP client's env block are not visible here, so ! can be a false alarm; run the doctor tool inside the client for the server's own view.`,
     "Shows the config file on disk; a running server picks a change up on its next tool call.",

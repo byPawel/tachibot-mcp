@@ -58,6 +58,12 @@ describe("tachibot info", () => {
   test("fresh-search shows the live default search provider", () => {
     expect(renderInfoScreen(buildInfoView({ ...ALL_KEYS, TACHI_SEARCH: "grok" }))).toContain("default search provider is grok");
   });
+  test("fresh-search with the role unset says per-tool default, not perplexity", () => {
+    const text = renderInfoScreen(buildInfoView(ALL_KEYS, { version: 1, roles: {}, prompts: {}, auto: {} }));
+    expect(text).toContain("default search provider is per-tool default");
+    expect(text).toContain("tachi: grok → perplexity → gemini");
+    expect(text).not.toContain("default search provider is perplexity");
+  });
   test("unknown task exits 1 and lists task ids", async () => {
     const err: string[] = [];
     const spy = jest.spyOn(console, "error").mockImplementation((...a: unknown[]) => { err.push(a.join(" ")); });

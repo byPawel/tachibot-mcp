@@ -1,5 +1,7 @@
 /**
- * User config file store (~/.config/tachibot/config.json, or TACHI_CONFIG_FILE).
+ * User config file store: getUserConfigPath() — TACHI_CONFIG_FILE, else config.json in the
+ * platform config dir (utils/paths.ts: ~/Library/Preferences/tachibot on macOS, ~/.config/tachibot
+ * on Linux, %APPDATA%\tachibot\Config on Windows). User-facing text prints getUserConfigPath().
  *
  * - Reads never throw: a bad file yields the last valid config (or empty) plus a warning.
  * - Writes go through updateUserConfig (lock + re-read + atomic rename).

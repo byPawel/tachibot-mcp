@@ -27,6 +27,9 @@ import { PROVIDER_GROUPS, PANEL_TOOLS } from "./provider-catalog.js";
 import { canRunPanel, ROLES } from "../config/roles.js";
 import { describeCandidate, findCandidates, findWarnings } from "../models/catalog.js";
 import { readCatalogCache } from "../models/catalog-cache.js";
+import { buildRoleRows } from "../config/role-view.js";
+import { getUserConfigPath, loadUserConfig } from "../config/user-config.js";
+import { promptWarnings } from "../prompts/variants.js";
 
 const RULE = "─".repeat(48);
 
@@ -43,7 +46,37 @@ function renderKeyStatus(): string {
   return rows.join("\n");
 }
 
-/** One line per panel tool; an unregistered panel states why (Task 7 adds the full ROLES section). */
+/**
+ * ROLES: what THIS server process loaded (the call's config snapshot, i.e. the last valid
+ * config) and its env — the same rows as `tachibot config`, built by the same function.
+ */
+function renderRoles(): { roles: string; warnings: string } {
+  const loaded = loadUserConfig();
+  const { rows, warnings: roleWarnings } = buildRoleRows(process.env, loaded.config);
+  const wId = Math.max(4, ...rows.map((r) => r.id.length));
+  const wVal = Math.max(9, ...rows.map((r) => r.value.length));
+  const lines = [`  ${"role".padEnd(wId)}  ${"preferred".padEnd(wVal)}  ${"source".padEnd(7)}  effective`];
+  for (const r of rows) {
+    const eff = r.effective === null ? `none — ${r.reason ?? "unavailable"}` : r.effective === r.value ? "same" : `${r.effective}${r.reason ? ` — ${r.reason}` : ""}`;
+    lines.push(`  ${r.id.padEnd(wId)}  ${r.value.padEnd(wVal)}  ${r.source.padEnd(7)}  ${eff}`);
+    if (r.note) lines.push(`  ${" ".repeat(wId)}  -> ${r.note}`);
+  }
+  lines.push(`  Config file: ${getUserConfigPath()}`);
+  try {
+    // D1: mark a file on disk that differs from what this call runs on (picked up next call).
+    const onDisk = loadUserConfig(getUserConfigPath()).config;
+    if (JSON.stringify(onDisk) !== JSON.stringify(loaded.config)) {
+      lines.push("  The file on disk differs from the config this call loaded; the next tool call picks it up.");
+    }
+  } catch { /* reading config never throws; belt and braces */ }
+  const warnings = [...new Set([...loaded.warnings, ...roleWarnings, ...promptWarnings(process.env, loaded.config)])];
+  return {
+    roles: lines.join("\n"),
+    warnings: warnings.length ? warnings.map((w) => `  ${w}`).join("\n") : "  None.",
+  };
+}
+
+/** One line per panel tool; an unregistered panel states why. */
 function renderPanels(): string {
   return PANEL_TOOLS.map((p) => {
     const c = canRunPanel(p);
@@ -155,6 +188,9 @@ export const doctorTool = defineModelTool({
     // (d) Try-this-first suggestion, tailored to available keys
     const suggestion = suggestFirstStep();
 
+    // (e) Roles and config warnings, from this server's loaded config
+    const roles = renderRoles();
+
     return [
       "TACHIBOT DOCTOR",
       "═".repeat(48),
@@ -169,6 +205,14 @@ export const doctorTool = defineModelTool({
       hiddenSummary,
       "  Note: think, focus, nextThought, tachi, doctor + workflow/prompt tools",
       "  are always on (no key needed); profile membership still applies.",
+      "",
+      "ROLES",
+      RULE,
+      roles.roles,
+      "",
+      "WARNINGS",
+      RULE,
+      roles.warnings,
       "",
       "PANEL TOOLS",
       RULE,

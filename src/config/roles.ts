@@ -172,6 +172,8 @@ export function resolveRole(
   for (const name of role.env) {
     const raw = caseFold(role, env[name]?.trim());
     if (!raw) continue;
+    // Legacy DEFAULT_SEARCH_PROVIDER=both is a Scout-only mode (Scout reads it itself): not a role value.
+    if (name === "DEFAULT_SEARCH_PROVIDER" && raw === "both") continue;
     const err = validateRoleValue(id, raw);
     if (err === null) return { id, value: normalize(role, raw), source: "env", warnings };
     warnings.push(`${name}: ${err}; ignored`);

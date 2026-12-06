@@ -7,6 +7,7 @@
 
 import { ROLES, canRunPanel, detectKeys, providerReachable, resolveEffective } from "../config/roles.js";
 import { loadUserConfig, getUserConfigPath, type UserConfig } from "../config/user-config.js";
+import { SEARCH_DEFAULT_NOTE, SEARCH_DEFAULT_VALUE } from "../config/role-view.js";
 import { STRENGTHS, STRENGTHS_AS_OF, type Pick, type Strength } from "../config/strengths.js";
 import { prepareCliEnv } from "./cli-env.js";
 
@@ -29,7 +30,7 @@ export interface InfoEntry {
   asOf?: string;
   note?: string;
   /** Live resolution of the entry's context role (e.g. the default search provider). */
-  context?: { label: string; preferred: string; effective: string | null };
+  context?: { label: string; preferred: string; effective: string | null; note?: string };
   best: InfoPick;
   alternatives: InfoPick[];
 }
@@ -66,7 +67,12 @@ function resolvePick(p: Pick, env: NodeJS.ProcessEnv, config: UserConfig | undef
 
 function contextOf(roleId: string, env: NodeJS.ProcessEnv, config: UserConfig | undefined): NonNullable<InfoEntry["context"]> {
   const eff = resolveEffective(roleId, detectKeys(env), env, config);
-  return { label: ROLES.find((r) => r.id === roleId)?.label ?? roleId, preferred: eff.preferred, effective: eff.effective };
+  const label = ROLES.find((r) => r.id === roleId)?.label ?? roleId;
+  // An unset search role is not "perplexity": each tool keeps its own default (same text as the config screen).
+  if (roleId === "search" && eff.source === "default") {
+    return { label, preferred: SEARCH_DEFAULT_VALUE, effective: eff.effective === null ? null : SEARCH_DEFAULT_VALUE, note: SEARCH_DEFAULT_NOTE };
+  }
+  return { label, preferred: eff.preferred, effective: eff.effective };
 }
 
 export function buildInfoView(env: NodeJS.ProcessEnv = process.env, config?: UserConfig): InfoView {
@@ -102,7 +108,7 @@ function entryLines(e: InfoEntry): string[] {
   const out = [`${e.title}   [${e.task}; ${e.basis}, ${when}]`, ...pickLines(e.best, e.kind === "ranked" ? "best:" : "use: ")];
   for (const a of e.alternatives) out.push(...pickLines(a, "also:"));
   if (e.context) {
-    out.push(`      Here the default ${e.context.label.toLowerCase()} is ${e.context.preferred}${e.context.effective && e.context.effective !== e.context.preferred ? `, resolving to ${e.context.effective}` : e.context.effective === null ? " (not available from here)" : ""}.`);
+    out.push(`      Here the default ${e.context.label.toLowerCase()} is ${e.context.preferred}${e.context.effective && e.context.effective !== e.context.preferred ? `, resolving to ${e.context.effective}` : e.context.effective === null ? " (not available from here)" : ""}${e.context.note ? ` (${e.context.note})` : ""}.`);
   }
   if (e.note) out.push(`      Note: ${e.note}`);
   return out;
