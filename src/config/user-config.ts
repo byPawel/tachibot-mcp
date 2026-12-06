@@ -18,6 +18,8 @@ export interface UserConfig {
   roles: Record<string, string>;
   prompts: Record<string, string>;
   auto: Record<string, boolean>;
+  /** Azure deployment NAMES only (model id -> deployment). Never an endpoint, key or transport switch. */
+  azure?: { deployments?: Record<string, string> };
 }
 
 export interface LoadResult {
@@ -35,6 +37,49 @@ export const EMPTY_USER_CONFIG: UserConfig = Object.freeze({
 const LOCK_RETRY_MS = 50;
 const LOCK_TIMEOUT_MS = 2000;
 const LOCK_STALE_MS = 10_000;
+
+/**
+ * Why a string cannot be an Azure deployment name, or null when it can. The config file holds
+ * names only: anything URL-, key- or token-shaped is refused so a credential never lands in it.
+ */
+export function deploymentNameError(value: string): string | null {
+  if (!value) return "is empty";
+  if (/https?:\/\//i.test(value)) return "looks like a URL";
+  if (/^sk-/i.test(value)) return "looks like an API key";
+  if (value.length > 64) return "is longer than 64 characters";
+  if (!/^[A-Za-z0-9._-]+$/.test(value)) return "has characters outside A-Z a-z 0-9 . _ -";
+  return null;
+}
+
+/** Validate the `azure` section: only `deployments` survives; every drop is a warning. */
+function parseAzureSection(value: unknown, file: string, warnings: string[]): UserConfig["azure"] | undefined {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    warnings.push(`config ${file}: section "azure" is invalid and was ignored`);
+    return undefined;
+  }
+  const out: { deployments?: Record<string, string> } = {};
+  for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
+    if (key !== "deployments") {
+      warnings.push(`config ${file}: azure.${key} is not allowed in the config file (deployment names only; endpoint and credentials stay in the environment) and was ignored`);
+      continue;
+    }
+    if (v === null || typeof v !== "object" || Array.isArray(v)) {
+      warnings.push(`config ${file}: azure.deployments is invalid and was ignored`);
+      continue;
+    }
+    const deployments: Record<string, string> = {};
+    for (const [model, name] of Object.entries(v as Record<string, unknown>)) {
+      const err = typeof name === "string" ? deploymentNameError(name) : "is not a string";
+      if (err || !model.trim()) {
+        warnings.push(`config ${file}: azure.deployments["${model}"] ${err ?? "has an empty model id"} and was ignored`);
+        continue;
+      }
+      deployments[model] = name as string;
+    }
+    out.deployments = deployments;
+  }
+  return out;
+}
 
 const SECTION_SCHEMAS = {
   roles: z.record(z.string()),
@@ -79,6 +124,10 @@ function parseConfigText(text: string, file: string): ParseOutcome {
     } else {
       warnings.push(`config ${file}: section "${section}" is invalid and was ignored`);
     }
+  }
+  if (obj.azure !== undefined) {
+    const azure = parseAzureSection(obj.azure, file, warnings);
+    if (azure) config.azure = azure;
   }
   return { ok: true, config, warnings };
 }
@@ -228,6 +277,10 @@ export function updateUserConfig(mutate: (c: UserConfig) => UserConfig, file?: s
     const out: Record<string, unknown> = { ...raw };
     for (const k of SECTIONS) {
       if (JSON.stringify(next[k]) !== JSON.stringify(cur[k])) out[k] = next[k];
+    }
+    if (JSON.stringify(next.azure) !== JSON.stringify(cur.azure)) {
+      if (next.azure === undefined) delete out.azure;
+      else out.azure = next.azure;
     }
     if (typeof raw.version !== "number" || raw.version < 1) out.version = 1;
     fs.mkdirSync(path.dirname(target), { recursive: true });

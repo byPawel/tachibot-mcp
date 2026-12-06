@@ -22,10 +22,12 @@ import {
   type RoleDef,
   type RoleSource,
 } from "../config/roles.js";
-import { getUserConfigPath, loadUserConfig, updateUserConfig, type UserConfig } from "../config/user-config.js";
+import { deploymentNameError, getUserConfigPath, loadUserConfig, updateUserConfig, type UserConfig } from "../config/user-config.js";
+import { OPENAI_MODELS } from "../config/model-constants.js";
+import { resolveAzureDeployments } from "../utils/openai-transport.js";
 import { PROMPT_ROLES, PROMPT_VARIANTS, promptWarnings, resolvePromptVariant, type PromptRole } from "../prompts/variants.js";
 import { PROMPT_BUILDERS } from "../prompts/builders.js";
-import { isAzureOpenAISelected } from "../utils/api-keys.js";
+import { getAzureOpenAIConfig, isAzureOpenAISelected } from "../utils/api-keys.js";
 import { isGatewayEnabled } from "../utils/openrouter-gateway.js";
 import { loadServerEnv } from "../utils/load-env.js";
 import * as path from "node:path";
@@ -70,6 +72,12 @@ export interface EndpointRow {
   note?: string;
 }
 
+export interface AzureDeploymentRow {
+  model: string;
+  deployment: string | null;
+  source: "env" | "config" | "unmapped";
+}
+
 export interface ConfigView {
   file: string;
   roles: RoleRow[];
@@ -77,6 +85,8 @@ export interface ConfigView {
   prompts: PromptRow[];
   warnings: string[];
   envFile: string | null;
+  /** Present only when Azure is selected (TACHI_OPENAI_TRANSPORT=azure or the provider lock). */
+  azure?: { selected: boolean; usable: boolean; deployments: AzureDeploymentRow[] };
 }
 
 const GATEWAY_NOTE = "gateway: chat completions only — no reasoning effort, no live search, 4000-token default";
@@ -92,6 +102,26 @@ function endpointRows(env: NodeJS.ProcessEnv): EndpointRow[] {
     { provider: "Perplexity", transport: "direct" },
     ...["Kimi", "Qwen", "DeepSeek", "GLM", "MiniMax", "StepFun", "Jev"].map((provider) => ({ provider, transport: "openrouter" })),
   ];
+}
+
+/** Every OpenAI model id the tools can send: role values in use first, then the constants (incl. fallbacks). */
+function openAIModelIds(env: NodeJS.ProcessEnv, config: UserConfig): string[] {
+  const inUse = ["model.openai_flagship", "model.jury_openai"].map((id) => resolveRole(id, env, config).value);
+  return [...new Set([...inUse, ...Object.values(OPENAI_MODELS)])];
+}
+
+function azureView(env: NodeJS.ProcessEnv, config: UserConfig): ConfigView["azure"] {
+  if (!isAzureOpenAISelected(env)) return undefined;
+  const { map, source } = resolveAzureDeployments(env, config);
+  return {
+    selected: true,
+    usable: !!getAzureOpenAIConfig(env),
+    deployments: openAIModelIds(env, config).map((model) => ({
+      model,
+      deployment: map.get(model) ?? null,
+      source: source[model] ?? "unmapped",
+    })),
+  };
 }
 
 export function buildConfigView(io: ConfigIO): ConfigView {
@@ -135,7 +165,11 @@ export function buildConfigView(io: ConfigIO): ConfigView {
   });
   warnings.push(...promptWarnings(io.env, config));
 
-  return { file: io.file, roles, endpoints: endpointRows(io.env), prompts, warnings: [...new Set(warnings)], envFile: io.envFile ?? null };
+  const azure = azureView(io.env, config);
+  return {
+    file: io.file, roles, endpoints: endpointRows(io.env), prompts, warnings: [...new Set(warnings)], envFile: io.envFile ?? null,
+    ...(azure ? { azure } : {}),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -176,6 +210,18 @@ function roleSection(title: string, rows: RoleRow[], usedByHeader: string): stri
   return lines;
 }
 
+function azureSection(azure: NonNullable<ConfigView["azure"]>): string[] {
+  const wModel = Math.max(...azure.deployments.map((d) => d.model.length));
+  const lines = ["AZURE DEPLOYMENTS"];
+  if (!azure.usable) lines.push("  Azure is selected but AZURE_OPENAI_ENDPOINT / credential are missing or unusable; OpenAI tools will not run.");
+  for (const d of azure.deployments) {
+    const target = d.deployment === null ? "unmapped — sent as-is" : `${d.deployment}  (${d.source})`;
+    lines.push(`  ${pad(d.model, wModel)}  ${target}`);
+  }
+  lines.push("  Azure addresses a deployment name, not a model id: an unmapped id is a 404 unless a deployment has that exact name. Map: tachibot config azure map <model-id> <deployment>");
+  return lines;
+}
+
 export function renderConfigScreen(view: ConfigView): string {
   const rows = (kind: "model" | "other") => view.roles.filter((r) => (kind === "model") === (r.kind === "model"));
   const out: string[] = [`TACHIBOT CONFIG   ${tilde(view.file)}`, ""];
@@ -189,6 +235,8 @@ export function renderConfigScreen(view: ConfigView): string {
   const note = view.endpoints.find((e) => e.note)?.note;
   if (note) out.push(`  ${note}`);
   out.push("");
+
+  if (view.azure) out.push(...azureSection(view.azure), "");
 
   const wRole = Math.max(...view.prompts.map((p) => p.role.length));
   const wVal = Math.max(...view.prompts.map((p) => p.value.length));
@@ -238,6 +286,9 @@ const USAGE = [
   "  get <key>              show one value (roles.<id> or prompts.<role>)",
   "  set <key> <value>      validate, then write to the config file",
   "  reset [<key>]          remove one key, or all roles and prompts, from the file",
+  "  azure                  show Azure deployment mappings (names only; endpoint and keys stay in the environment)",
+  "  azure map <model-id> <deployment>   map a model id to an Azure deployment name",
+  "  azure unmap <model-id> remove a mapping",
   "  prompts [<tool>]       list prompt builders, or print the rendered prompt for a tool",
 ].join("\n");
 
@@ -336,6 +387,58 @@ function cmdReset(args: string[], io: ConfigIO): number {
   return 0;
 }
 
+const MODEL_ID = /^[A-Za-z0-9._:/-]+$/;
+
+function cmdAzure(args: string[], io: ConfigIO): number {
+  const [sub, ...rest] = args;
+  if (sub === undefined) {
+    const config = loadUserConfig(io.file).config;
+    const selected = isAzureOpenAISelected(io.env);
+    const { map, source } = resolveAzureDeployments(io.env, config);
+    const lines = [selected
+      ? "Azure is selected in this shell."
+      : "Azure is not selected in this shell (set TACHI_OPENAI_TRANSPORT=azure or the provider lock); mappings have no effect until it is."];
+    if (map.size === 0) lines.push("no deployments mapped");
+    for (const [model, name] of map) lines.push(`  ${model} -> ${name}  (${source[model]})`);
+    io.out(lines.join("\n"));
+    return 0;
+  }
+  if (sub === "map") {
+    if (rest.length !== 2) { io.out("usage: tachibot config azure map <model-id> <deployment>"); return 1; }
+    const [model, name] = rest;
+    if (!MODEL_ID.test(model) || model === "__proto__") { io.out(`error: "${model}" is not a model id`); return 1; }
+    const bad = deploymentNameError(name);
+    if (bad) {
+      io.out(`error: deployment name ${bad}; the config file holds deployment names only (endpoint and keys stay in the environment)`);
+      return 1;
+    }
+    const known = openAIModelIds(io.env, loadUserConfig(io.file).config);
+    updateUserConfig((c) => ({ ...c, azure: { ...c.azure, deployments: { ...c.azure?.deployments, [model]: name } } }), io.file);
+    io.out(`mapped ${model} -> ${name}`);
+    if (!known.includes(model)) {
+      io.out(`warning: no OpenAI role or model constant uses "${model}"; the mapping is saved but nothing will send that id (known: ${known.join(", ")})`);
+    }
+    if (io.env.AZURE_OPENAI_DEPLOYMENTS?.split(",").some((p) => p.split("=")[0]?.trim() === model)) {
+      io.out(`note: AZURE_OPENAI_DEPLOYMENTS in this shell maps ${model} too and wins over the file`);
+    }
+    if (!isAzureOpenAISelected(io.env)) io.out("note: Azure is not selected in this shell, so the mapping has no effect yet");
+    return 0;
+  }
+  if (sub === "unmap") {
+    if (rest.length !== 1) { io.out("usage: tachibot config azure unmap <model-id>"); return 1; }
+    const current = loadUserConfig(io.file).config.azure?.deployments ?? {};
+    if (!Object.prototype.hasOwnProperty.call(current, rest[0])) { io.out(`${rest[0]} is not mapped in the file`); return 0; }
+    updateUserConfig((c) => {
+      const { [rest[0]]: _gone, ...left } = c.azure?.deployments ?? {};
+      return { ...c, azure: { ...c.azure, deployments: left } };
+    }, io.file);
+    io.out(`unmapped ${rest[0]}`);
+    return 0;
+  }
+  io.out(`error: unknown azure command "${sub}"\n${USAGE}`);
+  return 1;
+}
+
 function cmdPrompts(args: string[], io: ConfigIO): number {
   const names = Object.keys(PROMPT_BUILDERS);
   if (args.length === 0) {
@@ -368,6 +471,7 @@ export function runConfigCommand(argv: string[], io: ConfigIO): number {
       case "set": return cmdSet(args, io);
       case "reset": return cmdReset(args, io);
       case "prompts": return cmdPrompts(args, io);
+      case "azure": return cmdAzure(args, io);
       case "help": case "--help": case "-h": io.out(USAGE); return 0;
       default:
         io.out(`error: unknown command "${cmd}"\n${USAGE}`);

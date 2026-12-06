@@ -68,6 +68,41 @@ describe("panel registration", () => {
   });
 });
 
+describe("provider lock with a usable Azure config", () => {
+  const azure = {
+    TACHI_PROVIDER_LOCK: "azure", AZURE_OPENAI_ENDPOINT: "https://res.openai.azure.com", AZURE_OPENAI_API_KEY: "az",
+  };
+
+  test("registers the review panels (OpenAI panelist and judge run on Azure)", async () => {
+    Object.assign(process.env, azure);
+    expect(await buildRegistry()).toEqual(expect.arrayContaining(["diff_review", "plan_critique"]));
+  });
+
+  test("jury needs a second participant: absent with only the OpenAI juror, doctor says why", async () => {
+    Object.assign(process.env, azure);
+    expect(await buildRegistry()).not.toContain("jury");
+    const { doctorTool } = await import("../../src/tools/doctor-tool.js");
+    expect(String(await doctorTool.execute({} as any, { log: { info: () => {} } }))).toMatch(/jury not registered: needs 2 participants/);
+  });
+
+  test("a config deployment mapping does not change registration", async () => {
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const path = await import("node:path");
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tachi-gate-"));
+    const file = path.join(dir, "c.json");
+    fs.writeFileSync(file, JSON.stringify({ version: 1, azure: { deployments: { "gpt-6.2-astra": "corp" } } }));
+    Object.assign(process.env, azure, { TACHI_CONFIG_FILE: file });
+    try {
+      const names = await buildRegistry();
+      expect(names).toEqual(expect.arrayContaining(["diff_review", "plan_critique"]));
+      expect(names).not.toContain("jury");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("jury capability is decided over every reachable juror", () => {
   test("lock + Azure + a local model: canRunPanel(jury) is ok and the jury registers", async () => {
     Object.assign(process.env, {

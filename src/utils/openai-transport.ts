@@ -12,6 +12,7 @@
  * no transport at all, never a quiet fall-through to api.openai.com.
  */
 
+import { currentConfig, deploymentNameError, getUserConfigPath, loadUserConfig, type UserConfig } from "../config/user-config.js";
 import { getAzureOpenAIConfig, isAzureOpenAIRequested, isAzureOpenAISelected } from "./api-keys.js";
 
 export interface OpenAITransport {
@@ -43,13 +44,46 @@ function parseDeployments(raw: string | undefined): Map<string, string> {
   return map;
 }
 
-export function getOpenAITransport(env: Env = process.env): OpenAITransport | null {
+export interface AzureDeployments {
+  map: Map<string, string>;
+  source: Record<string, "env" | "config">;
+}
+
+/** The config file's view of this env. A read problem means "no config entries", never a throw. */
+function configFor(env: Env): UserConfig | undefined {
+  try {
+    return env === process.env ? currentConfig() : loadUserConfig(getUserConfigPath(env)).config;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Model id -> Azure deployment name. Per model id: AZURE_OPENAI_DEPLOYMENTS (env) > the config
+ * file's `azure.deployments` > absent (the id goes out unchanged). Config entries are
+ * re-checked here so a value that slipped past load validation still cannot be used.
+ */
+export function resolveAzureDeployments(env: Env = process.env, config?: UserConfig): AzureDeployments {
+  const map = parseDeployments(env.AZURE_OPENAI_DEPLOYMENTS);
+  const source: Record<string, "env" | "config"> = {};
+  for (const model of map.keys()) source[model] = "env";
+  const fromConfig = (config ?? configFor(env))?.azure?.deployments ?? {};
+  for (const [model, name] of Object.entries(fromConfig)) {
+    if (map.has(model) || typeof name !== "string" || deploymentNameError(name)) continue;
+    map.set(model, name);
+    source[model] = "config";
+  }
+  return { map, source };
+}
+
+export function getOpenAITransport(env: Env = process.env, config?: UserConfig): OpenAITransport | null {
   const azureRequested = isAzureOpenAIRequested(env);
   const azure = isAzureOpenAISelected(env) ? getAzureOpenAIConfig(env) : undefined;
   if (azure) {
     const base = azure.baseUrl;
     const query = azure.apiVersion ? `?api-version=${encodeURIComponent(azure.apiVersion)}` : "";
-    const deployments = parseDeployments(azure.deployments);
+    // Config deployments are read only here: with Azure not selected they have no effect.
+    const deployments = resolveAzureDeployments(env, config).map;
     return {
       provider: "azure",
       label: "Azure OpenAI",
