@@ -5,6 +5,35 @@ All notable changes to TachiBot MCP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **A config file for roles.** `tachibot config` lists, gets, sets and resets which provider judges, which provider searches, the default jurors, the planner tier and the model behind each OpenRouter model family (Kimi, DeepSeek, GLM, MiniMax, StepFun, Qwen, Jev), plus the Gemini Pro and jury OpenAI models. Env vars (`TACHI_JUDGE`, `TACHI_SEARCH`, `TACHI_JURY_DEFAULT`, `TACHI_PLANNER_TIER`, `TACHI_GEMINI_PRO_MODEL`, `TACHI_JURY_OPENAI_MODEL`, `TACHI_MODEL_*`) still win over the file, and the file wins over the pinned default. The file never holds keys, endpoints or a transport or lock switch, and a key-shaped value is rejected. See [Roles and the config file](docs/CONFIGURATION.md#roles-and-the-config-file).
+- **Prompt presets.** `TACHI_PROMPT_SEARCH`, `TACHI_PROMPT_CODER` and `TACHI_PROMPT_SUBAGENT` (or `prompts.*` in the file) pick a named style for the search, coder and juror prompts. `tachibot config prompts <tool>` prints the prompt a tool would send.
+- **`tachibot models`.** Compares OpenRouter's public model listing with each pinned model and reports newer candidates and warnings. `--refresh`, `--json`, `--exit-code` (0 clean, 2 candidate or warning, 1 check failed) and `--probe <model-id>` (one small request with your OpenRouter key). It never changes a pin. A weekly `model-watch` workflow keeps one GitHub issue up to date from it.
+- **`tachibot info`.** The maintainer's notes on which tool suits which job, with the model each one would run from your config. Not a live benchmark.
+- **Azure deployment names in the config file.** `tachibot config azure map <model-id> <deployment>`. `AZURE_OPENAI_DEPLOYMENTS` still works and wins for any model id it names.
+- **`doctor` sections:** ROLES, WARNINGS, PANEL TOOLS (which panel tools registered and why not) and MODEL FRESHNESS.
+- **Panel output names what ran.** `jury`, `diff_review` and `plan_critique` start with `PANEL COMPOSITION`, `JUDGE` and one `NOT RUN` line per participant that was skipped.
+- **The trace view shows a runtime model or transport swap** (pin fallback, judge escalation, gateway to direct) as its own event.
+
+### Changed
+- **Panel tools register by capability, not by key presence.** `jury` needs a judge (Gemini or OpenAI) and at least 2 reachable jurors. `diff_review` and `plan_critique` need a judge and at least 1 reachable reviewer.
+  - Gemini-only installs no longer list `jury`, `diff_review` or `plan_critique`. They were listed before and failed when called.
+  - Gemini plus a single juror (for example Grok alone, or a local model alone) no longer lists `jury`. It ran with one juror before. An OpenRouter key is enough on its own, because it offers many jurors.
+  - OpenAI-only installs now list `diff_review` and `plan_critique`. OpenAI judges.
+  - Under the Azure provider lock, `diff_review` and `plan_critique` now register (an Azure GPT reviewer and the Azure judge), and `jury` registers when the Azure OpenAI juror and a loopback local juror are both usable. In 2.36.0 they did not register.
+- **The judge follows the `judge` role** (`gemini` by default). If that provider has no key, the other judges and the output says so, for example `[judge: openai — no Gemini key]`.
+- **Unreachable participants are not called.** A juror or reviewer whose provider has no key, or is blocked by the lock, is skipped and named on a `NOT RUN` line. A default `jury` panel left with fewer than 2 jurors is topped up from the other reachable jurors, and a line says which.
+- **`DEFAULT_SEARCH_PROVIDER` is now a legacy name for the `search` role.** `TACHI_SEARCH` wins when both are set. A set value now beats a Scout variant's own default provider (before, the variant's default won). The value `both` applies to Scout only. Scout still runs only Perplexity or Grok. With neither variable set, each tool keeps its own order.
+- **One background request at server start for the model listing.** The server fetches `https://openrouter.ai/api/v1/models?output_modalities=all` when its local cache is missing or older than 24 hours. The request is anonymous (no key, no user or project identifier), is never awaited by startup, and fails silently. Turn it off with `TACHI_MODEL_UPDATES=off` or `NO_UPDATE_CHECK=1`. Nothing is fetched under the provider lock.
+- **System prompts no longer name a model.** They describe the task, not "you are model X".
+- **The `tachibot` command-line tools read the server's `.env`** and honour a provider lock set there, so `tachibot models` makes no request under the lock.
+- Under the provider lock a local model counts as reachable only when `LOCAL_LLM_BASE_URL` is a loopback address.
+
+### Fixed
+- **Scout's provider choice ignored the provider lock** when it checked which keys were present. It now uses the same lock-aware check as everything else.
+
 ## [2.37.0] - 2026-12-04
 
 ### Changed

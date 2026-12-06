@@ -1,6 +1,6 @@
 ---
 name: review
-description: Use when code changes are ready for review — a diff exists, the user says "review my changes/PR", or a commit is about to happen. Multi-model diff review (Kimi K3, DeepSeek, GPT-6 Astra panel + Gemini judge) with a MERGEABLE verdict
+description: Use when code changes are ready for review — a diff exists, the user says "review my changes/PR", or a commit is about to happen. Multi-model diff review (Kimi K3, DeepSeek, GPT-6 Astra panel + judge) with a MERGEABLE verdict
 user-invocable: true
 ---
 
@@ -33,4 +33,4 @@ Review the user's current change with the `diff_review` tool.
 
 ## Requirements
 
-Needs GEMINI (judge) plus OPENROUTER and/or OPENAI keys (reviewers self-drop). The Jev cross-check needs OPENROUTER and is optional. If the tool returns a "no reviewers available" error, show the user its message — it names the missing keys.
+Needs a judge key (Gemini or OpenAI; the `judge` role picks, the other is the fallback) and at least one reviewer: an OPENROUTER key (Kimi, DeepSeek) or an OPENAI key (GPT). Reviewers without a key are skipped and listed on a `NOT RUN` line. The tool is not listed at all when no reviewer or judge is reachable. The Jev cross-check needs OPENROUTER and is optional. If the tool returns a "no reviewers available" error, show the user its message — it names the missing keys.

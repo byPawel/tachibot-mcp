@@ -41,7 +41,7 @@ from Claude Code, Claude Desktop, Cursor, or any MCP client.
 
 ### v2.36.0
 - **Azure OpenAI (experimental).** Set `TACHI_OPENAI_TRANSPORT=azure` plus `AZURE_OPENAI_ENDPOINT` and a key, and the OpenAI tools call your Azure resource instead of api.openai.com. Every other provider works as before. `AZURE_OPENAI_DEPLOYMENTS` maps model ids to your deployment names. Not yet verified against a live Azure resource.
-- **Azure-only mode.** `TACHI_PROVIDER_LOCK=azure` registers only the Azure-backed OpenAI tools and the keyless tools, and refuses any `fetch` to another origin. Web search is off unless you set `AZURE_ALLOW_WEB_SEARCH=1`. `jury`, `diff_review` and `plan_critique` are not available in this mode yet. See the [API Keys Guide](docs/API_KEYS.md).
+- **Azure-only mode.** `TACHI_PROVIDER_LOCK=azure` registers only the Azure-backed OpenAI tools and the keyless tools, and refuses any `fetch` to another origin. Web search is off unless you set `AZURE_ALLOW_WEB_SEARCH=1`. The review panels register when they can run on Azure: `diff_review` and `plan_critique` with an Azure reviewer and judge, `jury` with the Azure OpenAI juror plus a local model. See the [API Keys Guide](docs/API_KEYS.md).
 - **Live trace view.** `TACHIBOT_TRACE_UI=1` shows tool calls, model calls and thinking steps as they happen, in a browser page or a terminal pane (`tachibot trace`). Local only. See [Configuration](docs/CONFIGURATION.md#live-trace-view).
 - **Longer timeouts for reasoning calls**, scaled by effort (up to 900s at max), so high-effort runs no longer fall back to a smaller model. Override with `TACHI_REASONING_TIMEOUT_MS`.
 - **Larger output budgets for the Kimi and MiniMax tools**, which were cutting long answers off.
@@ -183,7 +183,7 @@ TachiBot ships with 19 slash commands for Claude Code. These orchestrate the too
 | `/lens` | Long-context analysis over Kimi's 1M window | `/lens find inconsistencies in this spec` |
 | `/reflect` | Grounded reflexion loop — critique vs external evidence | `/reflect harden this auth middleware` |
 | `/tot` | Tree-of-Thought: branch → jury-prune → synthesize | `/tot design a rate limiter` |
-| `/review` | Multi-model diff review — panel + Gemini judge verdict | `/review` (or paste a diff) |
+| `/review` | Multi-model diff review — reviewer panel + judge verdict | `/review` (or paste a diff) |
 | `/redteam` | Adversarial plan red-team — pre-mortem, risks, plan edits | `/redteam <paste plan>` |
 | `/triage` | Ranked root-cause bug triage | `/triage <paste stack trace>` |
 | `/test` | Generate runnable tests (edge cases first) | `/test src/auth.ts` |
@@ -297,6 +297,18 @@ Then verify with `/mcp`. Add API keys with `--env`, e.g. `--env OPENROUTER_API_K
 Get keys: [OpenRouter](https://openrouter.ai) | [Perplexity](https://perplexity.ai)
 
 See [Installation Guide](docs/INSTALLATION_BOTH.md) for detailed instructions.
+
+### Configure without editing env
+
+Pick the judge, the search provider, the default jurors or the model behind a tool family from the command line. Your choices go in a small config file that never holds keys.
+
+```bash
+npx -y -p tachibot-mcp tachibot config      # see what runs, change a role
+npx -y -p tachibot-mcp tachibot info        # which tool suits which job (the maintainer's notes, not a benchmark)
+npx -y -p tachibot-mcp tachibot models      # is a newer model listed on OpenRouter?
+```
+
+An environment variable always beats the file. `tachibot models` makes no request when `TACHI_MODEL_UPDATES=off` is set or under the provider lock. See [Roles and the config file](docs/CONFIGURATION.md#roles-and-the-config-file).
 
 ---
 
