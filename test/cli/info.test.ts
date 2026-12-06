@@ -17,7 +17,8 @@ function capture<T>(fn: () => Promise<T>): Promise<{ result: T; out: string }> {
 describe("tachibot info", () => {
   test("header states what the screen is and points to models and config", () => {
     const text = renderInfoScreen(buildInfoView({}));
-    expect(text).toContain("not a live benchmark");
+    expect(text).toContain("not a live benchmark".replace("not", "Not"));
+    expect(text).toContain("undated");
     expect(text).toContain("tachibot models");
     expect(text).toContain("tachibot config");
   });
@@ -35,6 +36,27 @@ describe("tachibot info", () => {
     expect(none).toContain("MCP client's env block are not visible here");
     expect(none).toMatch(/^! (best|also):/m);
     expect(renderInfoScreen(buildInfoView(ALL_KEYS))).not.toMatch(/^! (best|also):/m);
+  });
+  test("a pick's model is shown only when a role governs that tool", () => {
+    const view = buildInfoView(ALL_KEYS);
+    const all = view.entries.flatMap((e) => [e.best, ...e.alternatives]);
+    expect(all.find((p) => p.tool === "grok_search_lite")!.effectiveModel).toBeUndefined();
+    expect(all.find((p) => p.tool === "grok_search")!.effectiveModel).toBeTruthy();
+  });
+  test("ranked entries say best:, designed-for entries say use:", () => {
+    const text = renderInfoScreen(buildInfoView(ALL_KEYS));
+    expect(text).toMatch(/best: deepseek_algo/);
+    expect(text).toMatch(/use:  deepseek_reason/);
+    expect(text).not.toMatch(/best: deepseek_reason/);
+  });
+  test("panel picks follow canRunPanel and show the reason", () => {
+    const text = renderInfoScreen(buildInfoView({ GEMINI_API_KEY: "k" }));
+    expect(text).toMatch(/^! use:  jury .*cannot run here: needs 2 participants/m);
+    const ok = buildInfoView(ALL_KEYS).entries.find((e) => e.task === "multi-model-verdict")!;
+    expect([ok.best, ...ok.alternatives].every((p) => p.keyPresent)).toBe(true);
+  });
+  test("fresh-search shows the live default search provider", () => {
+    expect(renderInfoScreen(buildInfoView({ ...ALL_KEYS, TACHI_SEARCH: "grok" }))).toContain("default search provider is grok");
   });
   test("unknown task exits 1 and lists task ids", async () => {
     const err: string[] = [];
