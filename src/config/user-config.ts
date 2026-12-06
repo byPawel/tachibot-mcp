@@ -14,7 +14,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { getConfigDir } from "../utils/paths.js";
-import { quoteValue } from "./key-shape.js";
+import { isKeyShaped, quoteValue } from "./key-shape.js";
 
 export interface UserConfig {
   version: 1;
@@ -48,7 +48,7 @@ const LOCK_STALE_MS = 10_000;
 export function deploymentNameError(value: string): string | null {
   if (!value) return "is empty";
   if (/https?:\/\//i.test(value)) return "looks like a URL";
-  if (/^sk-/i.test(value)) return "looks like an API key";
+  if (isKeyShaped(value)) return "looks like an API key";
   if (value.length > 64) return "is longer than 64 characters";
   if (!/^[A-Za-z0-9._-]+$/.test(value)) return "has characters outside A-Z a-z 0-9 . _ -";
   return null;

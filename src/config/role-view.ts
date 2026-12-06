@@ -40,6 +40,13 @@ export interface RoleRow {
 export const SEARCH_DEFAULT_VALUE = "per-tool default";
 export const SEARCH_DEFAULT_NOTE = "tachi: grok → perplexity → gemini; scout: variant default (perplexity)";
 
+/** The note for this env: Scout honours the legacy DEFAULT_SEARCH_PROVIDER=both itself. */
+export function searchDefaultNote(env: NodeJS.ProcessEnv): string {
+  return env.DEFAULT_SEARCH_PROVIDER?.trim().toLowerCase() === "both"
+    ? "tachi: grok → perplexity → gemini; scout: both (DEFAULT_SEARCH_PROVIDER)"
+    : SEARCH_DEFAULT_NOTE;
+}
+
 export function buildRoleRows(
   env: NodeJS.ProcessEnv,
   config: UserConfig,
@@ -65,7 +72,7 @@ export function buildRoleRows(
       source: eff.source,
       effective,
       ...(reason ? { reason } : {}),
-      ...(searchDefault ? { note: SEARCH_DEFAULT_NOTE } : {}),
+      ...(searchDefault ? { note: searchDefaultNote(env) } : {}),
       pinned: def.pinned,
       provider: def.provider,
       keyPresent,

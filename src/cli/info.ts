@@ -7,7 +7,7 @@
 
 import { ROLES, canRunPanel, detectKeys, providerReachable, resolveEffective } from "../config/roles.js";
 import { loadUserConfig, getUserConfigPath, type UserConfig } from "../config/user-config.js";
-import { SEARCH_DEFAULT_NOTE, SEARCH_DEFAULT_VALUE } from "../config/role-view.js";
+import { SEARCH_DEFAULT_VALUE, searchDefaultNote } from "../config/role-view.js";
 import { STRENGTHS, STRENGTHS_AS_OF, type Pick, type Strength } from "../config/strengths.js";
 import { prepareCliEnv } from "./cli-env.js";
 
@@ -70,7 +70,7 @@ function contextOf(roleId: string, env: NodeJS.ProcessEnv, config: UserConfig | 
   const label = ROLES.find((r) => r.id === roleId)?.label ?? roleId;
   // An unset search role is not "perplexity": each tool keeps its own default (same text as the config screen).
   if (roleId === "search" && eff.source === "default") {
-    return { label, preferred: SEARCH_DEFAULT_VALUE, effective: eff.effective === null ? null : SEARCH_DEFAULT_VALUE, note: SEARCH_DEFAULT_NOTE };
+    return { label, preferred: SEARCH_DEFAULT_VALUE, effective: eff.effective === null ? null : SEARCH_DEFAULT_VALUE, note: searchDefaultNote(env) };
   }
   return { label, preferred: eff.preferred, effective: eff.effective };
 }

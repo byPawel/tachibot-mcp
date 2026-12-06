@@ -304,9 +304,10 @@ function cmdSet(args: string[], io: ConfigIO): number {
   // Validate everything before touching the file.
   let value = raw;
   if (ref.section === "roles") {
-    const err = validateRoleValue(ref.id, raw);
+    // Fold like env and file values do (choice and list values are lower-case words).
+    if (ref.def.kind === "choice" || ref.def.kind === "list") value = raw.toLowerCase();
+    const err = validateRoleValue(ref.id, value);
     if (err) { io.out(`error: ${err}`); return 1; }
-    if (ref.def.kind === "choice") value = raw.toLowerCase();
   } else {
     const known = PROMPT_VARIANTS[ref.id].map((v) => v.id);
     if (!known.includes(raw)) {
@@ -367,7 +368,11 @@ function cmdAzure(args: string[], io: ConfigIO): number {
   if (sub === "map") {
     if (rest.length !== 2) { io.out("usage: tachibot config azure map <model-id> <deployment>"); return 1; }
     const [model, name] = rest;
-    if (!MODEL_ID.test(model) || model === "__proto__") { io.out(`error: "${model}" is not a model id`); return 1; }
+    if (isKeyShaped(model)) {
+      io.out("error: that model id looks like an API key (not shown); the config file never holds credentials");
+      return 1;
+    }
+    if (!MODEL_ID.test(model) || model === "__proto__") { io.out(`error: ${quoteValue(model)} is not a model id`); return 1; }
     const bad = deploymentNameError(name);
     if (bad) {
       io.out(`error: deployment name ${bad}; the config file holds deployment names only (endpoint and keys stay in the environment)`);

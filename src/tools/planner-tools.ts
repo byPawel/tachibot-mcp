@@ -601,7 +601,7 @@ export const ALL_WORKFLOW_STEPS: WorkflowStep[] = [
     id: "analyze_qwen",  // id kept: callers pass prior.analyze_qwen back
     phase: "Analysis",
     get tool() { return codeAnalysisTool(); },
-    thinking: "Code-focused analysis. Technical feasibility — APIs, dependencies, data structures. When codeContext is provided, it reviews ACTUAL code to score quality and identify specific changes needed. Quality tier: DeepSeek V4 Pro; standard tier: Qwen3-Coder-Next.",
+    thinking: "Code-focused analysis. Technical feasibility — APIs, dependencies, data structures. When codeContext is provided, it reviews ACTUAL code to score quality and identify specific changes needed. Quality tier: the DeepSeek reasoning model; standard tier: the Qwen coder model.",
     buildParams: (task, context, codeContext, answers, prior) => {
       const prompt = `Task: ${task}
 ${context ? `Context: ${context}` : ""}
@@ -660,7 +660,7 @@ ${DISTILL_SUFFIX}`,
     id: "decompose_kimi",
     phase: "Decomposition",
     tool: "kimi_decompose",
-    thinking: "Structured decomposition. Kimi K3 uses Agent Swarm reasoning to break the task into parallel subtasks with IDs, dependencies, and acceptance criteria. This dependency graph feeds into the synthesis phase for a more actionable, ordered plan.",
+    thinking: "Structured decomposition. The Kimi decomposer uses agent-swarm reasoning to break the task into parallel subtasks with IDs, dependencies, and acceptance criteria. This dependency graph feeds into the synthesis phase for a more actionable, ordered plan.",
     buildParams: (task, context, _codeContext, answers, prior) => ({
       task: `${task}${answers ? `\n\nUser clarifications:\n${answers}` : ""}`,
       context: [
@@ -672,7 +672,7 @@ ${DISTILL_SUFFIX}`,
       depth: 3,
       outputFormat: "dependencies",
     }),
-    description: "Task decomposition with dependencies (Kimi K3)",
+    description: "Task decomposition with dependencies (Kimi decomposer)",
     dokoroType: "progress",
   },
 

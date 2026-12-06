@@ -283,3 +283,43 @@ describe("tachibot config menu", () => {
     await runConfigMenu(io, { question: async () => { throw new Error("closed"); } });
   });
 });
+
+describe("review follow-ups", () => {
+  test("N3: set folds list-role values like env and file do", () => {
+    const { io, lines } = mk();
+    expect(runConfigCommand(["set", "roles.jury", "Grok,Kimi"], io)).toBe(0);
+    expect(loadUserConfig(file).config.roles.jury).toBe("grok,kimi");
+    expect(lines.join("\n")).not.toContain("unknown item");
+  });
+
+  test("N1: azure map refuses key-shaped deployment names and model ids without echoing them", () => {
+    const keys = ["AIzaSyFAKE0123456789", "pplx-FAKE0123456789", "sk-FAKE0123456789", "xai-FAKE0123456789"];
+    for (const k of keys) {
+      const a = mk();
+      expect(runConfigCommand(["azure", "map", "gpt-6.2-astra", k], a.io)).toBe(1);
+      const b = mk();
+      expect(runConfigCommand(["azure", "map", k, "corp-astra"], b.io)).toBe(1);
+      const text = [...a.lines, ...b.lines].join("\n");
+      expect(text).not.toContain(k);
+      expect(text).toMatch(/looks like an API key/);
+    }
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  test("N1: a key-shaped deployment name in the file is dropped on load, not echoed", () => {
+    fs.writeFileSync(file, JSON.stringify({ version: 1, azure: { deployments: { "gpt-6.2-astra": "AIzaSyFAKE0123456789" } } }));
+    const r = loadUserConfig(file);
+    expect(r.config.azure?.deployments).toEqual({});
+    expect(r.warnings.join("\n")).toMatch(/looks like an API key/);
+    expect(r.warnings.join("\n")).not.toContain("AIzaSyFAKE");
+  });
+
+  test("N4: with DEFAULT_SEARCH_PROVIDER=both the search note says Scout runs both", () => {
+    const view = buildConfigView({ out: () => {}, file, env: { PERPLEXITY_API_KEY: "k", DEFAULT_SEARCH_PROVIDER: "both" } });
+    const search = view.roles.find((r: any) => r.id === "search")!;
+    expect(search.note).toBe("tachi: grok → perplexity → gemini; scout: both (DEFAULT_SEARCH_PROVIDER)");
+    expect(renderConfigScreen(view)).toContain("scout: both (DEFAULT_SEARCH_PROVIDER)");
+    const plain = buildConfigView({ out: () => {}, file, env: { PERPLEXITY_API_KEY: "k" } });
+    expect(plain.roles.find((r: any) => r.id === "search")!.note).toContain("scout: variant default (perplexity)");
+  });
+});
