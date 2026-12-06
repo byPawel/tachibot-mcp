@@ -227,3 +227,10 @@ describe("detectKeys", () => {
     expect(k).toMatchObject({ gemini: false, openrouter: false, openai: true, locked: true });
   });
 });
+
+describe("list roles are case-folded", () => {
+  test("TACHI_JURY_DEFAULT=Grok,Kimi works", () => {
+    expect(resolveRole("jury", { TACHI_JURY_DEFAULT: "Grok,Kimi" }, cfg({}))).toMatchObject({ value: "grok,kimi", source: "env", warnings: [] });
+    expect(resolveRole("jury", {}, cfg({ jury: "DeepSeek,HERMES" }))).toMatchObject({ value: "deepseek,local", source: "config" });
+  });
+});

@@ -49,10 +49,14 @@ export interface AzureDeployments {
   source: Record<string, "env" | "config">;
 }
 
-/** The config file's view of this env. A read problem means "no config entries", never a throw. */
+/**
+ * The config for this env: the file a custom env names in TACHI_CONFIG_FILE, otherwise the
+ * process's current config (never the default path on the strength of a custom env alone).
+ * A read problem means "no config entries", never a throw.
+ */
 function configFor(env: Env): UserConfig | undefined {
   try {
-    return env === process.env ? currentConfig() : loadUserConfig(getUserConfigPath(env)).config;
+    return env !== process.env && env.TACHI_CONFIG_FILE ? loadUserConfig(getUserConfigPath(env)).config : currentConfig();
   } catch {
     return undefined;
   }

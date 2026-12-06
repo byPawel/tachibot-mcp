@@ -14,6 +14,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { getConfigDir } from "../utils/paths.js";
+import { quoteValue } from "./key-shape.js";
 
 export interface UserConfig {
   version: 1;
@@ -73,7 +74,7 @@ function parseAzureSection(value: unknown, file: string, warnings: string[]): Us
     for (const [model, name] of Object.entries(v as Record<string, unknown>)) {
       const err = typeof name === "string" ? deploymentNameError(name) : "is not a string";
       if (err || !model.trim()) {
-        warnings.push(`config ${file}: azure.deployments["${model}"] ${err ?? "has an empty model id"} and was ignored`);
+        warnings.push(`config ${file}: azure.deployments[${quoteValue(model)}] ${err ?? "has an empty model id"} and was ignored`);
         continue;
       }
       deployments[model] = name as string;

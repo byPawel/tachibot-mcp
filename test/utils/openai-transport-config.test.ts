@@ -120,3 +120,26 @@ describe("azure section validation on load", () => {
     expect(loadUserConfig(file).warnings.join(" ")).toContain('section "azure"');
   });
 });
+
+describe("configFor never reads the default config path for a custom env", () => {
+  const saved = process.env.TACHI_CONFIG_FILE;
+  afterEach(() => { if (saved === undefined) delete process.env.TACHI_CONFIG_FILE; else process.env.TACHI_CONFIG_FILE = saved; });
+
+  test("custom env without TACHI_CONFIG_FILE uses the process's current config", () => {
+    fs.writeFileSync(file, JSON.stringify({ version: 1, azure: { deployments: { "gpt-6.2-astra": "proc-astra" } } }));
+    process.env.TACHI_CONFIG_FILE = file;
+    expect(resolveAzureDeployments({ ...azureEnv }).map.get("gpt-6.2-astra")).toBe("proc-astra");
+  });
+
+  test("custom env with TACHI_CONFIG_FILE reads that file", () => {
+    const other = path.join(dir, "other.json");
+    fs.writeFileSync(other, JSON.stringify({ version: 1, azure: { deployments: { "gpt-6.2-astra": "other-astra" } } }));
+    expect(resolveAzureDeployments({ ...azureEnv, TACHI_CONFIG_FILE: other }).map.get("gpt-6.2-astra")).toBe("other-astra");
+  });
+});
+
+test("the jest environment points TACHI_CONFIG_FILE at a file that does not exist", async () => {
+  // Read the value jest.setup put in place (this suite may have changed it above; it restores).
+  expect(process.env.TACHI_CONFIG_FILE).toBeTruthy();
+  expect(fs.existsSync(process.env.TACHI_CONFIG_FILE!)).toBe(false);
+});

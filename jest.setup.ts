@@ -4,10 +4,17 @@
  */
 
 import { jest } from '@jest/globals';
+import os from 'node:os';
+import path from 'node:path';
 
 // Tests never refresh the OpenRouter model listing (server-main's startup refresh would
 // otherwise rewrite the real user cache when a test imports the server module).
 process.env.TACHI_MODEL_UPDATES = 'off';
+
+// Tests never read the developer's real config file (~/Library/Preferences/tachibot/config.json
+// etc.): point TACHI_CONFIG_FILE at a path that does not exist. Suites that need a file set
+// their own value in their setup. This overrides a value exported in the shell on purpose.
+process.env.TACHI_CONFIG_FILE = path.join(os.tmpdir(), `tachibot-jest-no-config-${process.pid}`, 'config.json');
 
 // Mock responses for each AI provider
 const mockResponses = {

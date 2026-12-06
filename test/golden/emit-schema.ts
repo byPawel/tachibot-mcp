@@ -34,6 +34,8 @@
 import { FastMCP, FastMCPSession } from "fastmcp";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import os from "node:os";
+import path from "node:path";
 
 /** A captured wrapped tool as it reaches FastMCP.addTool. */
 type CapturedTool = {
@@ -83,6 +85,8 @@ export interface EmittedTool {
  * The dummy values are NEVER used for a network call — the harness only lists
  * tools, never executes them.
  */
+const NO_CONFIG_FILE = path.join(os.tmpdir(), `tachibot-golden-no-config-${process.pid}`, "config.json");
+
 export function setupGoldenEnv(): void {
   // Provider keys — enable every provider block deterministically.
   process.env.OPENAI_API_KEY = "golden-test-openai-key";
@@ -106,6 +110,8 @@ export function setupGoldenEnv(): void {
   process.env.TACHI_ENABLE_BATCHING = "false";
   // server-main's startup model-listing refresh must never run from the harness.
   process.env.TACHI_MODEL_UPDATES = "off";
+  // Never read the developer's real config file: point at one that does not exist.
+  process.env.TACHI_CONFIG_FILE = NO_CONFIG_FILE;
   // Don't let local-LLM opt-in flags change anything (presence-based).
   delete process.env.LOCAL_LLM_BASE_URL;
   delete process.env.LOCAL_LLM_MODEL;

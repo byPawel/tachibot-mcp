@@ -10,6 +10,7 @@
 
 import { loadUserConfig, type UserConfig } from "./user-config.js";
 import { PINS } from "./model-pins.js";
+import { isKeyShaped } from "./key-shape.js";
 import {
   hasGeminiApiKey,
   hasGrokApiKey,
@@ -127,6 +128,10 @@ export function validateRoleValue(id: string, value: string): string | null {
   const role = findRole(id);
   if (!role) return `unknown role "${id}"`;
   if (role.watchOnly) return `${id} is watch-only and cannot be set`;
+  // Never a credential, never echoed (a list is checked item by item).
+  if (isKeyShaped(value) || value.split(",").some((p) => isKeyShaped(p))) {
+    return `${id}: the value looks like an API key (not shown); config and role values never hold credentials`;
+  }
   if (role.kind === "choice") {
     return role.choices!.includes(value.toLowerCase()) ? null : `${id} must be one of: ${role.choices!.join(", ")} (got "${value}")`;
   }
@@ -147,9 +152,9 @@ function normalize(role: RoleDef, value: string): string {
   return (role.id === "jury" ? [...new Set(items.map((i) => (i === "hermes" ? "local" : i)))] : items).join(",");
 }
 
-/** Choice values are lower-case words; accept any casing (TACHI_PLANNER_TIER=STANDARD worked before roles). */
+/** Choice and list values are lower-case words; accept any casing (TACHI_PLANNER_TIER=STANDARD, TACHI_JURY_DEFAULT=Grok,Kimi). */
 function caseFold(role: RoleDef, value: string | undefined): string | undefined {
-  return role.kind === "choice" ? value?.toLowerCase() : value;
+  return role.kind === "choice" || role.kind === "list" ? value?.toLowerCase() : value;
 }
 
 export function resolveRole(

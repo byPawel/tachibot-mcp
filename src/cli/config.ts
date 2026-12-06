@@ -21,6 +21,7 @@ import {
   type RoleDef,
 } from "../config/roles.js";
 import { buildRoleRows, type RoleRow } from "../config/role-view.js";
+import { isKeyShaped, quoteValue } from "../config/key-shape.js";
 import { deploymentNameError, getUserConfigPath, loadUserConfig, updateUserConfig, type UserConfig } from "../config/user-config.js";
 import { OPENAI_MODELS } from "../config/model-constants.js";
 import { resolveAzureDeployments } from "../utils/openai-transport.js";
@@ -290,14 +291,12 @@ function cmdGet(args: string[], io: ConfigIO): number {
   return 0;
 }
 
-const KEY_SHAPED = /^(sk-|xai-|AIza|pplx-)/i;
-
 function cmdSet(args: string[], io: ConfigIO): number {
   if (args.length < 2) { io.out("usage: tachibot config set <key> <value>"); return 1; }
   const ref = parseKey(args[0]);
   if (typeof ref === "string") { io.out(`error: ${ref}`); return 1; }
   const raw = args.slice(1).join(" ").trim();
-  if (KEY_SHAPED.test(raw)) {
+  if (isKeyShaped(raw)) {
     io.out("error: that value looks like an API key; the config file never holds credentials (set keys in the environment or .env)");
     return 1;
   }
@@ -311,7 +310,7 @@ function cmdSet(args: string[], io: ConfigIO): number {
   } else {
     const known = PROMPT_VARIANTS[ref.id].map((v) => v.id);
     if (!known.includes(raw)) {
-      io.out(`error: unknown ${ref.id} prompt "${raw}"; choices: ${known.join(", ")}`);
+      io.out(`error: unknown ${ref.id} prompt ${quoteValue(raw)}; choices: ${known.join(", ")}`);
       return 1;
     }
   }

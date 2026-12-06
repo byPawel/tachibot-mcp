@@ -6,6 +6,7 @@
 
 import { FORMAT_INSTRUCTION } from "../utils/format-constants.js";
 import { currentConfig, type UserConfig } from "../config/user-config.js";
+import { quoteValue } from "../config/key-shape.js";
 
 export type PromptRole = "search" | "coder" | "subagent";
 
@@ -65,14 +66,14 @@ export function resolvePromptVariant(
   if (envId) {
     const v = find(role, envId);
     if (v) return { variant: v, source: "env", warnings };
-    warnings.push(`${ENV_NAMES[role]}: unknown ${role} prompt "${envId}" (known: ${known}); ignored`);
+    warnings.push(`${ENV_NAMES[role]}: unknown ${role} prompt ${quoteValue(envId)} (known: ${known}); ignored`);
   }
 
   const cfgId = (config ?? currentConfig()).prompts[role]?.trim();
   if (cfgId) {
     const v = find(role, cfgId);
     if (v) return { variant: v, source: "config", warnings };
-    warnings.push(`config prompts.${role}: unknown ${role} prompt "${cfgId}" (known: ${known}); using default`);
+    warnings.push(`config prompts.${role}: unknown ${role} prompt ${quoteValue(cfgId)} (known: ${known}); using default`);
   }
 
   return { variant: PROMPT_VARIANTS[role][0], source: "default", warnings };
