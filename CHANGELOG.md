@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Gemini 4 Carbon is the reasoning and judge default.** Google deprecated `gemini-4-argon` on Dec 1, 2026 and serves it with `gemini-4-carbon` from Dec 15. Carbon costs $4/$20, the price Argon moved to on Dec 1. `TACHI_GEMINI_PRO_MODEL` still overrides the choice.
 - **`gemini-4-neon` and `gemini-4-hydrogen` are known models** with prices, and Neon shares Carbon's fallback to `gemini-3.1-pro-preview`. No tool uses them by default.
 - `openai_reason` and `openai_code_review` accept the three new ids in their `model` parameter.
+- **Azure users: add the new ids to `AZURE_OPENAI_DEPLOYMENTS`.** The tools now ask for `gpt-6.2-astra`, `gpt-6.2-sol` and `gpt-6.1-terra`. A mapping that lists only the old ids sends the new ones to Azure unmapped, so each call fails over to an older deployment with a `[degraded: …]` banner. Not verified against a live Azure resource.
 
 ### Fixed
 - **Cost tracking priced `gemini-4-argon` at its expired intro rate** ($2/$10). It now uses $4/$20.
