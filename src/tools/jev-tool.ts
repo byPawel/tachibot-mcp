@@ -10,10 +10,13 @@
 import { z } from "zod";
 import { defineModelTool } from "./factory/define-model-tool.js";
 import { getOpenRouterApiKey } from "../utils/api-keys.js";
-import { JEV_MODELS } from "../config/model-constants.js";
+import { resolveRole } from "../config/roles.js";
 
 export const JEV_API_URL = "https://openrouter.ai/api/v1/systemone";
-export const JEV_DEFAULT_MODEL: string = JEV_MODELS.JEV_1_13;
+/** Active Jev model: TACHI_MODEL_JEV / config role override, else the pin. Used by the tool and the workflow mapper. */
+export function getJevModel(): string {
+  return resolveRole("model.jev").value;
+}
 const JEV_TIMEOUT_MS = 30000;
 
 const questionSchema = z.object({
@@ -55,7 +58,7 @@ export function buildJevRequest(args: {
     const { type, instructions, criteria } = args.questions[name];
     questions[name] = type === "noul" ? { type, instructions } : { type, instructions, criteria };
   }
-  return { body: { model: args.model || JEV_DEFAULT_MODEL, state: args.state, questions } };
+  return { body: { model: args.model || getJevModel(), state: args.state, questions } };
 }
 
 export const jevDecideTool = defineModelTool({

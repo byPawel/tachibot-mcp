@@ -1,4 +1,5 @@
-import { jevDecideTool, buildJevRequest, JEV_DEFAULT_MODEL } from "../../src/tools/jev-tool.js";
+import { jevDecideTool, buildJevRequest } from "../../src/tools/jev-tool.js";
+import { JEV_MODELS } from "../../src/config/model-constants.js";
 
 describe("jev_decide tool", () => {
   test("contract: name and parameter keys", () => {
@@ -18,7 +19,7 @@ describe("jev_decide tool", () => {
     });
     expect("body" in built).toBe(true);
     const body = (built as { body: any }).body;
-    expect(body.model).toBe(JEV_DEFAULT_MODEL);
+    expect(body.model).toBe(JEV_MODELS.JEV_1_13);
     expect(body.state).toEqual({ ticket: "charged twice" });
     expect(body.questions.refund).toEqual({ type: "noul", instructions: "Refund requested?" });
     expect(body.questions.topic.criteria).toEqual({ Payments: "billing", Bugs: "defects" });

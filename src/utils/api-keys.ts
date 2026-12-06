@@ -16,8 +16,8 @@ export const isProviderLocked = (env: Env = process.env): boolean =>
 export const getGrokApiKey = (): string | undefined =>
   process.env.XAI_API_KEY || process.env.GROK_API_KEY;
 
-export const hasGrokApiKey = (): boolean =>
-  !isProviderLocked() && !!(process.env.XAI_API_KEY || process.env.GROK_API_KEY);
+export const hasGrokApiKey = (env: Env = process.env): boolean =>
+  !isProviderLocked(env) && !!(env.XAI_API_KEY || env.GROK_API_KEY);
 
 // Other providers (single key each)
 export const getOpenAIApiKey = (): string | undefined => process.env.OPENAI_API_KEY;
@@ -90,25 +90,25 @@ export const getAzureOpenAIConfig = (env: Env = process.env): AzureOpenAIConfig 
 /** Azure is validly selected: the lock, or exactly `TACHI_OPENAI_TRANSPORT=azure` (a typo is "requested" but not "selected"). */
 export const isAzureOpenAISelected = (env: Env = process.env): boolean =>
   isProviderLocked(env) || env.TACHI_OPENAI_TRANSPORT?.trim().toLowerCase() === "azure";
-export const hasAzureOpenAI = (): boolean => isAzureOpenAISelected() && !!getAzureOpenAIConfig();
+export const hasAzureOpenAI = (env: Env = process.env): boolean => isAzureOpenAISelected(env) && !!getAzureOpenAIConfig(env);
 
 // "OpenAI available" = a direct key OR an Azure deployment (same tools, different transport).
 // Fail closed: once Azure is requested (or the lock is on), a leftover OPENAI_API_KEY never counts.
-export const hasOpenAIApiKey = (): boolean =>
-  isAzureOpenAIRequested() ? hasAzureOpenAI() : !!process.env.OPENAI_API_KEY;
+export const hasOpenAIApiKey = (env: Env = process.env): boolean =>
+  isAzureOpenAIRequested(env) ? hasAzureOpenAI(env) : !!env.OPENAI_API_KEY;
 
 export const getPerplexityApiKey = (): string | undefined => process.env.PERPLEXITY_API_KEY;
-export const hasPerplexityApiKey = (): boolean => !isProviderLocked() && !!process.env.PERPLEXITY_API_KEY;
+export const hasPerplexityApiKey = (env: Env = process.env): boolean => !isProviderLocked(env) && !!env.PERPLEXITY_API_KEY;
 
 // Gemini/Google - supports both GOOGLE_API_KEY (preferred) and GEMINI_API_KEY (fallback),
 // matching the precedence in src/tools/gemini-tools.ts
 export const getGeminiApiKey = (): string | undefined =>
   process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY;
-export const hasGeminiApiKey = (): boolean =>
-  !isProviderLocked() && !!(process.env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY);
+export const hasGeminiApiKey = (env: Env = process.env): boolean =>
+  !isProviderLocked(env) && !!(env.GOOGLE_API_KEY || env.GEMINI_API_KEY);
 
 export const getOpenRouterApiKey = (): string | undefined => process.env.OPENROUTER_API_KEY;
-export const hasOpenRouterApiKey = (): boolean => !isProviderLocked() && !!process.env.OPENROUTER_API_KEY;
+export const hasOpenRouterApiKey = (env: Env = process.env): boolean => !isProviderLocked(env) && !!env.OPENROUTER_API_KEY;
 
 export const getQwenApiKey = (): string | undefined => process.env.QWEN_API_KEY;
 export const hasQwenApiKey = (): boolean => !isProviderLocked() && !!process.env.QWEN_API_KEY;
@@ -125,5 +125,5 @@ export const getLocalLLMModel = (): string =>
   process.env.LOCAL_LLM_MODEL || "hermes3"; // Nous Hermes
 export const getLocalLLMApiKey = (): string => process.env.LOCAL_LLM_API_KEY || "local"; // most local servers ignore this
 // Treat local as "available" once the user has opted in by setting a base URL or model.
-export const hasLocalLLM = (): boolean =>
-  !!(process.env.LOCAL_LLM_BASE_URL || process.env.LOCAL_LLM_MODEL);
+export const hasLocalLLM = (env: Env = process.env): boolean =>
+  !!(env.LOCAL_LLM_BASE_URL || env.LOCAL_LLM_MODEL);

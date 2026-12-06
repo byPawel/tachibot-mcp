@@ -12,7 +12,8 @@ console.warn = function(...args: any[]) {
 };
 
 // Load environment variables FIRST, before any other imports
-import { config as dotenvConfig } from 'dotenv';
+import { loadServerEnv } from "./utils/load-env.js";
+import { wrapToolExecute } from "./config/user-config.js";
 import * as path from 'path';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
@@ -24,20 +25,7 @@ const __dirname = path.dirname(__filename);
 // Theme vars (RENDER_OUTPUT, TACHIBOT_THEME) can be set in Claude Code settings
 const envPath = path.resolve(__dirname, '../../.env');
 
-// Save theme-related vars before loading .env
-const savedThemeVars = {
-  RENDER_OUTPUT: process.env.RENDER_OUTPUT,
-  TACHIBOT_THEME: process.env.TACHIBOT_THEME,
-};
-
-dotenvConfig({
-  path: envPath,
-  override: true  // API keys from .env take priority
-});
-
-// Restore theme vars if they were set
-if (savedThemeVars.RENDER_OUTPUT) process.env.RENDER_OUTPUT = savedThemeVars.RENDER_OUTPUT;
-if (savedThemeVars.TACHIBOT_THEME) process.env.TACHIBOT_THEME = savedThemeVars.TACHIBOT_THEME;
+loadServerEnv(envPath);
 
 // Import centralized API key utilities
 import { hasGrokApiKey, hasOpenAIApiKey, hasPerplexityApiKey, hasGeminiApiKey, hasOpenRouterApiKey, isProviderLocked, isAzureOpenAIRequested } from "./utils/api-keys.js";
@@ -275,7 +263,11 @@ function safeAddTool(tool: MCPTool): void {
       ...tool,
       ...(annotations && { annotations }),
       execute: async (...args: Parameters<typeof originalExecute>) => {
-        const result = await traceSpan('tool', tool.name, args[0], () => originalExecute(...args));
+        // One config snapshot per tool call: every role resolution inside it (jurors, judge,
+        // retries) sees the same user config; the next call re-reads the file.
+        const tracedExecute = (...a: Parameters<typeof originalExecute>) =>
+          traceSpan('tool', tool.name, a[0], () => originalExecute(...a));
+        const result = await wrapToolExecute(tracedExecute)(...args);
 
         // Track usage (fire and forget, don't block)
         if (isTrackingEnabled()) {
@@ -833,6 +825,9 @@ async function initializeServer() {
     });
 
     console.error("✅ Server.start() called successfully");
+
+    // Model-listing freshness: one background refresh, never awaited, silent, lock-aware.
+    import("./models/catalog-cache.js").then((m) => m.backgroundRefreshCatalog()).catch(() => {});
 
     // Keep the process alive with a heartbeat
     // This ensures the server doesn't exit prematurely

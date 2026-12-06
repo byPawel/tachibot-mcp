@@ -13,6 +13,7 @@ import { tryOpenRouterGateway, isGatewayEnabled } from "../utils/openrouter-gate
 import { link } from "../utils/ansi-renderer.js";
 import { stripFormatting } from "../utils/format-stripper.js";
 import { FORMAT_INSTRUCTION } from "../utils/format-constants.js";
+import { composeSystemPrompt } from "../prompts/variants.js";
 import { getTimeoutConfig, formatTimeout } from "../config/timeout-config.js";
 import { withHeartbeat } from "../utils/streaming-helper.js";
 // Note: renderOutput is applied centrally in server.ts safeAddTool() - no need to call it here
@@ -248,7 +249,7 @@ export const grokScoutTool = {
     const messages = [
       {
         role: "system",
-        content: `You are Grok in research mode with live search capability.
+        content: `You are a research assistant in research mode with live search capability.
 ${variantPrompts[variant as keyof typeof variantPrompts]}.
 Use live search to find the most current and relevant information.
 Cite your sources when using web data.
@@ -327,7 +328,7 @@ export const grokReasonEnhanced = {
     const messages = [
       {
         role: "system",
-        content: `You are Grok 4.3 in ${useHeavy ? 'Heavy' : 'Standard'} reasoning mode.
+        content: `You are a reasoning assistant in ${useHeavy ? 'Heavy' : 'Standard'} reasoning mode.
 ${approachPrompts[approach as keyof typeof approachPrompts]}.
 ${context ? `Context: ${context}` : ''}
 Maximum reasoning steps: ${maxSteps}
@@ -392,7 +393,7 @@ export const grokFunctionTool = {
     const messages = [
       {
         role: "system",
-        content: "You are Grok 4.3 with function calling capability. Use the provided functions to complete the task."
+        content: "You are an assistant with function calling capability. Use the provided functions to complete the task."
       },
       {
         role: "user",
@@ -442,6 +443,17 @@ export const grokFunctionTool = {
   }
 };
 
+/** Pure prompt builder for grok_search — exported for tests and `tachibot config prompts`. */
+export function buildGrokSearchPrompt(query: string, maxSearchResults: number, recency: string): string {
+  const recencyPrompt = recency !== "all"
+    ? `Focus on information from the last ${recency}.`
+    : "";
+  return composeSystemPrompt(`You are a research assistant with live search. Search for: "${query}".
+${recencyPrompt}
+Provide concise, factual results with sources.
+Limit search to ${maxSearchResults} sources for cost control.`, "search");
+}
+
 /**
  * Cost-optimized Live Search Tool
  */
@@ -460,18 +472,10 @@ export const grokSearchTool = {
   }),
   execute: async (args: any, { log, reportProgress }: any) => {
     const { query, sources = [{ type: "web" }], max_search_results = 20, recency = "all" } = args;
-    const recencyPrompt = recency !== "all"
-      ? `Focus on information from the last ${recency}.`
-      : "";
-
     const messages = [
       {
         role: "system",
-        content: `You are Grok 4.7 with live search. Search for: "${query}".
-${recencyPrompt}
-Provide concise, factual results with sources.
-Limit search to ${max_search_results} sources for cost control.
-${FORMAT_INSTRUCTION}`
+        content: buildGrokSearchPrompt(query, max_search_results, recency)
       },
       {
         role: "user",

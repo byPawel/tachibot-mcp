@@ -1,0 +1,92 @@
+# Weekly model catalog check. Keeps one GitHub issue (label model-watch, opened by
+# the workflow's bot) up to date: exit 2 creates/updates it, exit 0 closes it,
+# exit 1 fails the run and leaves the issue alone.
+# Notes: scheduled runs only fire from the default branch, and GitHub disables
+# schedules after 60 days without repository activity (re-enable in the Actions
+# tab). Run it by hand with workflow_dispatch. The check needs no API key.
+name: Model watch
+
+on:
+  schedule:
+    - cron: '0 7 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: model-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Use Node.js 20.x
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20.x'
+        cache: 'npm'
+
+    - name: Install dependencies
+      run: npm ci
+
+    - name: Build project
+      run: npm run build
+
+    # Exit codes: 0 clean, 2 candidates or warnings, 1 the check itself failed.
+    # The code is captured explicitly so 1 and 2 stay distinguishable.
+    - name: Refresh model catalog report
+      id: check
+      run: |
+        set +e
+        node dist/src/server.js models --refresh --exit-code > report.md 2> check-stderr.log
+        code=$?
+        set -e
+        echo "code=$code" >> "$GITHUB_OUTPUT"
+        cat check-stderr.log >&2
+
+    - name: Fail the run when the check itself failed
+      if: steps.check.outputs.code != '0' && steps.check.outputs.code != '2'
+      run: |
+        echo "models --refresh --exit-code exited with ${{ steps.check.outputs.code }}; leaving the issue untouched." >&2
+        echo "--- stdout ---" >&2
+        cat report.md >&2
+        exit 1
+
+    - name: Create or update the model-watch issue
+      if: steps.check.outputs.code == '2'
+      run: |
+        if [ ! -s report.md ]; then
+          echo "report.md is empty; refusing to create or blank the issue." >&2
+          exit 1
+        fi
+        gh label create model-watch --force --color BFD4F2 --description "Weekly model catalog check"
+        # The one issue is selected by label AND exact title AND a bot author. The author filter
+        # narrows the first lookup; if it matches nothing (e.g. a different bot login), the second
+        # lookup accepts any bot author, so a wrong filter neither opens a second issue nor ever
+        # touches an issue a human opened with the same title.
+        title="Model watch: updates available"
+        number=$(gh issue list --label model-watch --author "app/github-actions" --state open --limit 100 --json number,title,author --jq '[.[] | select(.title == "Model watch: updates available" and .author.is_bot)][0].number // empty')
+        if [ -z "$number" ]; then
+          number=$(gh issue list --label model-watch --state open --limit 100 --json number,title,author --jq '[.[] | select(.title == "Model watch: updates available" and .author.is_bot)][0].number // empty')
+        fi
+        if [ -n "$number" ]; then
+          gh issue edit "$number" --body-file report.md
+        else
+          gh issue create --title "$title" --label model-watch --body-file report.md
+        fi
+
+    - name: Close the model-watch issue when the check is clean
+      if: steps.check.outputs.code == '0'
+      run: |
+        for number in $(gh issue list --label model-watch --state open --limit 100 --json number,title,author --jq '.[] | select(.title == "Model watch: updates available" and .author.is_bot) | .number'); do
+          gh issue close "$number" --comment "Model watch: the latest check is clean (no candidates or warnings)."
+        done

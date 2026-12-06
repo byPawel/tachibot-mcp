@@ -1,12 +1,12 @@
 ---
 name: jury
-description: Quick multi-model jury — parallel jurors + Gemini synthesis in one call. Default entry point for judgment tasks.
+description: Quick multi-model jury — parallel jurors + a judge's synthesis in one call. Default entry point for judgment tasks.
 user-invocable: true
 ---
 
 # Jury — Quick Multi-Model Verdict
 
-Single-call multi-model jury for fast decisions. Uses the `jury` MCP tool which runs jurors in parallel, then Gemini synthesizes.
+Single-call multi-model jury for fast decisions. Uses the `jury` MCP tool which runs jurors in parallel, then the judge synthesizes. The judge follows the `judge` role (Gemini or OpenAI, whichever has a key). The tool is listed only when a judge key and at least two jurors are reachable.
 
 ## Usage
 ```
@@ -107,7 +107,7 @@ Format the output as:
 ## Jury Verdict
 
 **[Mode]**: [synthesize/evaluate/rank/resolve]
-**Jurors**: [list the actual jurors used] + Gemini synthesis
+**Jurors**: [list the actual jurors used] + judge synthesis ([judge that ran])
 
 ### Verdict
 [1-2 sentence clear answer]

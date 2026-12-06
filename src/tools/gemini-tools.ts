@@ -29,6 +29,7 @@ import { readFilesIntoContext } from "../utils/file-reader.js";
 import { defineModelTool } from "./factory/define-model-tool.js";
 import { filesField } from "./factory/base-schemas.js";
 import { traceSpan, traceUsage } from "../utils/trace-bus.js";
+import { composeSystemPrompt } from "../prompts/variants.js";
 // Note: renderOutput is applied centrally in server.ts safeAddTool() - no need to import here
 
 // Load .env here rather than relying on a sibling module to have done it.
@@ -728,6 +729,21 @@ ${JUDGE_FORMAT_EXCEPTION}`;
  * Web search using Google Search grounding
  * Uses google_search_retrieval with dynamic retrieval config
  */
+/** Pure prompt builder for gemini_search — exported for tests and `tachibot config prompts`. */
+export function buildGeminiSearchPrompt(recencyPrompt: string): string {
+  return composeSystemPrompt(`You are a research assistant with access to Google Search.
+Search the web to answer the user's query with accurate, up-to-date information.
+${recencyPrompt}
+
+IMPORTANT:
+- Always cite your sources with URLs
+- Include publication dates when available
+- If information seems outdated, note it
+- Synthesize information from multiple sources when possible`,
+    "search", process.env, undefined, { format: false },
+  );
+}
+
 export const geminiSearchTool = defineModelTool({
   name: "gemini_search",
   description: "Web search via Gemini with Google Search grounding",
@@ -772,15 +788,7 @@ export const geminiSearchTool = defineModelTool({
     try {
       const url = `${GEMINI_API_URL}/models/${GEMINI_MODELS.FLASH}:generateContent?key=${GEMINI_API_KEY}`;
 
-      const systemInstruction = `You are a research assistant with access to Google Search.
-Search the web to answer the user's query with accurate, up-to-date information.
-${recencyPrompt}
-
-IMPORTANT:
-- Always cite your sources with URLs
-- Include publication dates when available
-- If information seems outdated, note it
-- Synthesize information from multiple sources when possible`;
+      const systemInstruction = buildGeminiSearchPrompt(recencyPrompt);
 
       const requestBody: any = {
         contents: [

@@ -26,7 +26,7 @@ import { callGrokEnhanced, GrokModel } from "./grok-enhanced.js";
 import { defineModelTool } from "./factory/define-model-tool.js";
 import { link } from "../utils/ansi-renderer.js";
 import { stripFormatting } from "../utils/format-stripper.js";
-import { FORMAT_INSTRUCTION } from "../utils/format-constants.js";
+import { composeSystemPrompt } from "../prompts/variants.js";
 import { withHeartbeat } from "../utils/streaming-helper.js";
 
 /** Pure prompt builder — exported for tests. */
@@ -38,11 +38,10 @@ export function buildGrokSearchLitePrompt(
   const recencyPrompt =
     recency !== "all" ? `Focus on information from the last ${recency}.` : "";
 
-  return `You are Grok with live search (fast tier). Search for: "${query}".
+  return composeSystemPrompt(`You are a research assistant with live search (fast tier). Search for: "${query}".
 ${recencyPrompt}
 Provide concise, factual results with sources.
-Limit search to ${maxSearchResults} sources for cost control.
-${FORMAT_INSTRUCTION}`;
+Limit search to ${maxSearchResults} sources for cost control.`, "search");
 }
 
 export const grokSearchLiteTool = defineModelTool({

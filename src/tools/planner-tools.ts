@@ -10,6 +10,7 @@
  * planner_runner: Execute plans with verification checkpoints
  */
 
+import { resolveRole } from "../config/roles.js";
 import { z } from "zod";
 import * as fs from "fs";
 import * as path from "path";
@@ -465,7 +466,7 @@ function listRecentPlans(days: number = 7): { filename: string; path: string; cr
 // Read at call time so .env (loaded after this module) is honoured.
 export type PlannerTier = "quality" | "standard";
 export function getPlannerTier(): PlannerTier {
-  return process.env.TACHI_PLANNER_TIER?.trim().toLowerCase() === "standard" ? "standard" : "quality";
+  return resolveRole("planner").value.trim().toLowerCase() === "standard" ? "standard" : "quality";
 }
 
 /**
@@ -600,7 +601,7 @@ export const ALL_WORKFLOW_STEPS: WorkflowStep[] = [
     id: "analyze_qwen",  // id kept: callers pass prior.analyze_qwen back
     phase: "Analysis",
     get tool() { return codeAnalysisTool(); },
-    thinking: "Code-focused analysis. Technical feasibility — APIs, dependencies, data structures. When codeContext is provided, it reviews ACTUAL code to score quality and identify specific changes needed. Quality tier: DeepSeek V4 Pro; standard tier: Qwen3-Coder-Next.",
+    thinking: "Code-focused analysis. Technical feasibility — APIs, dependencies, data structures. When codeContext is provided, it reviews ACTUAL code to score quality and identify specific changes needed. Quality tier: the DeepSeek reasoning model; standard tier: the Qwen coder model.",
     buildParams: (task, context, codeContext, answers, prior) => {
       const prompt = `Task: ${task}
 ${context ? `Context: ${context}` : ""}
@@ -659,7 +660,7 @@ ${DISTILL_SUFFIX}`,
     id: "decompose_kimi",
     phase: "Decomposition",
     tool: "kimi_decompose",
-    thinking: "Structured decomposition. Kimi K3 uses Agent Swarm reasoning to break the task into parallel subtasks with IDs, dependencies, and acceptance criteria. This dependency graph feeds into the synthesis phase for a more actionable, ordered plan.",
+    thinking: "Structured decomposition. The Kimi decomposer uses agent-swarm reasoning to break the task into parallel subtasks with IDs, dependencies, and acceptance criteria. This dependency graph feeds into the synthesis phase for a more actionable, ordered plan.",
     buildParams: (task, context, _codeContext, answers, prior) => ({
       task: `${task}${answers ? `\n\nUser clarifications:\n${answers}` : ""}`,
       context: [
@@ -671,7 +672,7 @@ ${DISTILL_SUFFIX}`,
       depth: 3,
       outputFormat: "dependencies",
     }),
-    description: "Task decomposition with dependencies (Kimi K3)",
+    description: "Task decomposition with dependencies (Kimi decomposer)",
     dokoroType: "progress",
   },
 
@@ -689,7 +690,7 @@ TASK: ${task}
 ${context ? `CONTEXT: ${context}` : ""}
 
 CODE ANALYSIS: ${distilledPrior("analyze_qwen", prior) || "N/A"}
-KIMI'S ANALYSIS: ${distilledPrior("analyze_kimi", prior) || "N/A"}
+STEP-BY-STEP ANALYSIS: ${distilledPrior("analyze_kimi", prior) || "N/A"}
 
 Argue the TOP 5 reasons this approach is correct:
 1. Why this is the RIGHT architecture/design
@@ -716,7 +717,7 @@ ${DISTILL_SUFFIX}`,
 TASK: ${task}
 ${context ? `CONTEXT: ${context}` : ""}
 
-PRO ARGUMENTS (Grok):
+PRO ARGUMENTS:
 ${distilledPrior("debate_pro", prior) || "N/A"}
 
 CODE ANALYSIS: ${distilledPrior("analyze_qwen", prior) || "N/A"}
@@ -744,7 +745,7 @@ ${DISTILL_SUFFIX}`,
     id: "critique",
     phase: "Critique",
     tool: "openai_reason",
-    thinking: "Pre-mortem + adversarial review. GPT-6.1 Sol assumes this implementation has FAILED in production, then works backward to find why. Combines pre-mortem analysis (Klein 2007) with devil's advocate critique. When code is provided, it hunts for security vulnerabilities and performance issues in the actual implementation.",
+    thinking: "Pre-mortem + adversarial review. The OpenAI critic assumes this implementation has FAILED in production, then works backward to find why. Combines pre-mortem analysis (Klein 2007) with devil's advocate critique. When code is provided, it hunts for security vulnerabilities and performance issues in the actual implementation.",
     buildParams: (task, _context, codeContext, answers, prior) => ({
       query: `PRE-MORTEM + CRITIQUE: Assume this implementation FAILED in production 3 months from now. Work backward to find why.
 
@@ -752,7 +753,7 @@ TASK: ${task}
 ${answers ? `USER CLARIFICATIONS:\n${answers}` : ""}
 
 CODE ANALYSIS: ${distilledPrior("analyze_qwen", prior) || "N/A"}
-KIMI ANALYSIS: ${distilledPrior("analyze_kimi", prior) || "N/A"}
+STEP-BY-STEP ANALYSIS: ${distilledPrior("analyze_kimi", prior) || "N/A"}
 ${prior.debate_con ? `
 DEBATE SYNTHESIS (key tensions to address):
 ${distilledPrior("debate_con", prior)}` : ""}
@@ -776,7 +777,7 @@ ${DISTILL_SUFFIX}`,
       // GPT-6 Sol tier: same xhigh effort as Astra at 1/4 the price ($2/$10 vs $8/$40)
       model: OPENAI_MODELS.SOL,
     }),
-    description: "Find holes and gaps (GPT-6 Sol tier)",
+    description: "Find holes and gaps (OpenAI critic)",
     dokoroType: "progress",
   },
 
@@ -830,10 +831,10 @@ ${DISTILL_SUFFIX}`,
 TASK: ${task}
 ${context ? `CONTEXT: ${context}` : ""}
 
-KIMI'S UX FLOW ANALYSIS:
+UX FLOW ANALYSIS:
 ${distilledPrior("ux_analyze", prior) || "N/A"}
 
-GPT'S TECHNICAL CRITIQUE:
+TECHNICAL CRITIQUE:
 ${distilledPrior("critique", prior) || "N/A"}
 
 Score each UX dimension /10 with specific findings:
@@ -921,7 +922,7 @@ ${answers ? `USER REQUIREMENTS:\n${answers}` : ""}
 
 ANALYSES:
 - Code analysis: ${distilledPrior("analyze_qwen", prior) || "N/A"}
-- Kimi: ${distilledPrior("analyze_kimi", prior) || "N/A"}
+- Step-by-step analysis: ${distilledPrior("analyze_kimi", prior) || "N/A"}
 ${prior.decompose_kimi ? `\nTASK DECOMPOSITION (subtasks + dependencies):\n${truncateSmart(prior.decompose_kimi, PRIOR_CONTEXT_LIMIT_SYNTHESIS)}` : ""}
 
 CRITIQUE (holes found):
@@ -954,10 +955,10 @@ TASK: ${task}
 ${context ? `CONTEXT: ${context}` : ""}
 ${answers ? `USER REQUIREMENTS:\n${answers}` : ""}
 
-QWEN'S DRAFT PLAN:
+DRAFT PLAN:
 ${prior.judge_draft || "N/A"}
 
-GPT'S PRE-MORTEM + CRITIQUE:
+PRE-MORTEM + CRITIQUE:
 ${truncateSmart(prior.critique, PRIOR_CONTEXT_LIMIT_SYNTHESIS) || "N/A"}
 ${prior.decompose_kimi ? `\nTASK DECOMPOSITION (subtasks + dependencies):\n${truncateSmart(prior.decompose_kimi, PRIOR_CONTEXT_LIMIT_SYNTHESIS)}` : ""}
 ${prior.ux_judge ? `\nUX ASSESSMENT:\n${truncateSmart(prior.ux_judge, PRIOR_CONTEXT_LIMIT_SYNTHESIS)}` : ""}
@@ -1866,7 +1867,7 @@ VERDICT: ON_TRACK, AMEND_PLAN (with proposal), or WRONG_APPROACH`;
         lines.push("```json");
         lines.push(JSON.stringify({
           tool: "gemini_analyze_text",
-          params: { text: finalPrompt + "\n\nNote: GPT already reviewed this. Provide your INDEPENDENT assessment — do NOT defer to GPT's verdict." },
+          params: { text: finalPrompt + "\n\nNote: a prior reviewer already reviewed this. Provide your INDEPENDENT assessment — do NOT defer to the prior verdict." },
         }, null, 2));
         lines.push("```");
         lines.push("");

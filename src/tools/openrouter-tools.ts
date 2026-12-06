@@ -11,13 +11,16 @@ import { fileURLToPath } from "url";
 import { defineModelTool } from "./factory/define-model-tool.js";
 import { filesField, reasoningContextField } from "./factory/base-schemas.js";
 import { FORMAT_INSTRUCTION } from "../utils/format-constants.js";
+import { composeSystemPrompt } from "../prompts/variants.js";
 import { stripFormatting } from "../utils/format-stripper.js";
 import { withHeartbeat } from "../utils/streaming-helper.js";
 import { getOpenRouterModelTimeout } from "../config/timeout-config.js";
 import { readFilesIntoContext } from "../utils/file-reader.js";
 import { modelFallbackEnabled, isBillingFailure, describeFailure, degradedBanner } from "../utils/fallback-policy.js";
 import { isProviderFailure } from "../utils/provider-failure.js";
-import { traceSpan, traceUsage, lastMessageText } from "../utils/trace-bus.js";
+import { traceSpan, traceUsage, traceSwap, lastMessageText } from "../utils/trace-bus.js";
+import { resolveRole, roleForPinnedModel, type RoleSource } from "../config/roles.js";
+import type { UserConfig } from "../config/user-config.js";
 
 // Load .env in-module rather than relying on import order.
 //
@@ -127,8 +130,29 @@ interface OpenRouterOptions {
   // Reasoning depth. Only models listing `reasoning_effort` honour it (Qwen3.8-Max today);
   // OpenRouter drops it for models that don't, so quota fallbacks stay safe.
   reasoning_effort?: "low" | "medium" | "high";
-  /** Internal: set on the single MODEL_FALLBACKS hop so it can't chain further. */
+  /** Internal: set on the single MODEL_FALLBACKS / pin hop so it can't chain further. */
   __retry?: boolean;
+  /** Internal: the id chosen on the operation's first attempt, carried through every re-entry. */
+  __effective?: string;
+}
+
+/**
+ * The id that goes on the wire for a pinned model: the role's env/config override when the
+ * pinned id belongs to a `model.*` role, else the pinned id itself. Never throws.
+ */
+export function effectiveOpenRouterModel(
+  pinned: string,
+  env: NodeJS.ProcessEnv = process.env,
+  config?: UserConfig,
+): { id: string; roleId?: string; source: RoleSource } {
+  const role = roleForPinnedModel(pinned);
+  if (!role) return { id: pinned, source: "default" };
+  try {
+    const r = resolveRole(role.id, env, config);
+    return r.value ? { id: r.value, roleId: role.id, source: r.source } : { id: pinned, roleId: role.id, source: "default" };
+  } catch {
+    return { id: pinned, roleId: role.id, source: "default" };
+  }
 }
 
 /**
@@ -158,7 +182,17 @@ function withFallbackDisclosure(requested: string, fallback: string, reason: str
  */
 /** Traced entry point — one span per call in the trace view (pass-through when TACHIBOT_TRACE_UI is off). */
 export function callOpenRouter(...args: Parameters<typeof callOpenRouterImpl>): Promise<string> {
-  return traceSpan('model', `openrouter:${args[1] ?? OpenRouterModel.QWEN3_CODER_NEXT}`, lastMessageText(args[0]), () => callOpenRouterImpl(...args));
+  const model = args[1] ?? OpenRouterModel.QWEN3_CODER_NEXT;
+  const opt = args[4];
+  const isRetry = typeof opt === 'boolean' ? opt : !!opt?.__retry;
+  let effective = typeof opt === 'object' ? opt.__effective : undefined;
+  if (!effective) {
+    // Resolve once per operation; legacy fallback hops (__retry) send the model they were given.
+    effective = isRetry ? model : effectiveOpenRouterModel(model).id;
+    const base = typeof opt === 'object' ? opt : (opt ? { __retry: true } : {});
+    args = [args[0], args[1], args[2], args[3], { ...base, __effective: effective }, args[5], args[6]];
+  }
+  return traceSpan('model', `openrouter:${effective}`, lastMessageText(args[0]), () => callOpenRouterImpl(...args));
 }
 
 async function callOpenRouterImpl(
@@ -178,14 +212,32 @@ async function callOpenRouterImpl(
     return `[OpenRouter API key not configured. Add OPENROUTER_API_KEY to .env file]`;
   }
 
+  // The id sent for this whole operation: chosen on the first attempt (see callOpenRouter),
+  // carried through every re-entry. `model` stays the pinned/requested id.
+  const effective = options.__effective ?? (_isRetry ? model : effectiveOpenRouterModel(model).id);
+  const overridden = effective !== model;
+  const carry: OpenRouterOptions = { ...options, __retry: _isRetry, __effective: effective };
+
+  // One hop from an overridden id back to the pin. Forbidden when fallback is off, for
+  // billing failures, and for non-fallback statuses (same gate as MODEL_FALLBACKS).
+  const pinHop = async (status: number | undefined, errorText: string, firstError: string): Promise<string | null> => {
+    if (!overridden || _isRetry || !shouldUseModelFallback(status, errorText)) return null;
+    const reason = describeFailure(errorText, status);
+    console.error(`[OpenRouter] ${effective} failed (${status ?? reason}), falling back to pinned ${model}`);
+    traceSwap(model, `${effective} failed (${status ?? reason}); sent pinned ${model}`, 2);
+    const result = await callOpenRouter(messages, model, temperature, maxTokens,
+      { ...options, __retry: true, __effective: model }, timeoutMs, _budgetRetry);
+    return withFallbackDisclosure(effective, model, reason, firstError, result);
+  };
+
   // Create AbortController for timeout (use provided timeout or model-aware default)
-  const effectiveTimeout = timeoutMs ?? getOpenRouterModelTimeout(model);
+  const effectiveTimeout = timeoutMs ?? Math.max(getOpenRouterModelTimeout(model), getOpenRouterModelTimeout(effective));
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), effectiveTimeout);
 
   try {
     const requestBody: any = {
-      model,
+      model: effective,
       messages,
       temperature,
       max_tokens: maxTokens,
@@ -215,13 +267,17 @@ async function callOpenRouterImpl(
 
       // Model gone / overloaded / quota — one hop to the configured fallback, keeping
       // options (reasoning_effort etc.; the old `true` flag silently dropped them)
-      if (!_isRetry && MODEL_FALLBACKS[model] && shouldUseModelFallback(response.status, errorText)) {
+      if (overridden) {
+        clearTimeout(timeoutId);
+        const hopped = await pinHop(response.status, errorText, `${response.status} ${response.statusText}`);
+        if (hopped !== null) return hopped;
+      } else if (!_isRetry && MODEL_FALLBACKS[model] && shouldUseModelFallback(response.status, errorText)) {
         const fallback = MODEL_FALLBACKS[model]!;
         console.error(`[OpenRouter] ${model} failed (${response.status}), falling back to ${fallback}`);
         clearTimeout(timeoutId);
         return withFallbackDisclosure(model, fallback, describeFailure(errorText, response.status),
           `${response.status} ${response.statusText}`,
-          await callOpenRouter(messages, fallback, temperature, maxTokens, { ...options, __retry: true }, timeoutMs));
+          await callOpenRouter(messages, fallback, temperature, maxTokens, { ...options, __retry: true, __effective: fallback }, timeoutMs));
       }
 
       throw new Error(`OpenRouter API error (${describeFailure(errorText, response.status)}): ${response.status} ${response.statusText} - ${errorText}`);
@@ -243,11 +299,11 @@ async function callOpenRouterImpl(
       }
       if (!_budgetRetry) {
         const bigger = Math.min(Math.max(maxTokens * 3, 32000), 64000);
-        console.error(`[OpenRouter] ${model} spent all ${maxTokens} tokens reasoning, retrying with ${bigger}`);
+        console.error(`[OpenRouter] ${effective} spent all ${maxTokens} tokens reasoning, retrying with ${bigger}`);
         clearTimeout(timeoutId);
-        return callOpenRouter(messages, model, temperature, bigger, optionsOrRetry, timeoutMs, true);
+        return callOpenRouter(messages, model, temperature, bigger, carry, timeoutMs, true);
       }
-      return `[OpenRouter incomplete: ${model} spent the whole ${maxTokens}-token budget on reasoning and returned no answer — lower reasoning_effort or split the problem]`;
+      return `[OpenRouter incomplete: ${effective} spent the whole ${maxTokens}-token budget on reasoning and returned no answer — lower reasoning_effort or split the problem]`;
     }
     // Reasoning models (Kimi K2.6, etc.) may return content in different fields:
     // - message.content: standard final answer
@@ -263,10 +319,19 @@ async function callOpenRouterImpl(
   } catch (error) {
     // Handle abort/timeout
     if (error instanceof Error && error.name === 'AbortError') {
-      return `[OpenRouter timeout: Request exceeded ${effectiveTimeout / 1000}s limit for model ${model}]`;
+      const timeoutMsg = `[OpenRouter timeout: Request exceeded ${effectiveTimeout / 1000}s limit for model ${effective}]`;
+      const hopped = await pinHop(408, timeoutMsg, `timeout after ${effectiveTimeout / 1000}s`);
+      return hopped ?? timeoutMsg;
     }
 
     const errorMsg = error instanceof Error ? error.message : String(error);
+
+    if (overridden) {
+      clearTimeout(timeoutId);
+      const hopped = await pinHop(undefined, errorMsg, errorMsg.slice(0, 200));
+      if (hopped !== null) return hopped;
+      return `[OpenRouter error: ${errorMsg}]`;
+    }
 
     // Also catch quota errors from thrown exceptions
     if (!_isRetry && MODEL_FALLBACKS[model] && shouldUseModelFallback(undefined, errorMsg)) {
@@ -274,13 +339,31 @@ async function callOpenRouterImpl(
       console.error(`[OpenRouter] ${model} hit provider quota, falling back to ${fallback}`);
       clearTimeout(timeoutId);
       return withFallbackDisclosure(model, fallback, describeFailure(errorMsg), errorMsg.slice(0, 200),
-        await callOpenRouter(messages, fallback, temperature, maxTokens, { ...options, __retry: true }, timeoutMs));
+        await callOpenRouter(messages, fallback, temperature, maxTokens, { ...options, __retry: true, __effective: fallback }, timeoutMs));
     }
 
     return `[OpenRouter error: ${errorMsg}]`;
   } finally {
     clearTimeout(timeoutId);
   }
+}
+
+const QWEN_CODER_TASK_PROMPTS: Record<string, string> = {
+  generate: "Generate new code according to requirements",
+  review: "Review code for quality, bugs, and improvements",
+  optimize: "Optimize code for performance and efficiency",
+  debug: "Debug and fix issues in the code",
+  refactor: "Refactor code for better structure and maintainability",
+  explain: "Explain how the code works in detail",
+  analyze: "Analyze code for patterns, complexity, architecture, and provide insights"
+};
+
+/** Pure prompt builder for qwen_coder — exported for tests and `tachibot config prompts`. */
+export function buildQwenCoderPrompt(task: string | undefined, language: string | undefined): string {
+  return composeSystemPrompt(`You are an agentic coding model.
+Task: ${QWEN_CODER_TASK_PROMPTS[task || "analyze"]}
+${language ? `Language: ${language}` : ''}
+Focus on: clean code, best practices, performance, and maintainability.`, "coder");
 }
 
 /**
@@ -309,21 +392,8 @@ export const qwenCoderTool = defineModelTool({
     language?: string;
     useFree?: boolean
   }, { log, reportProgress }: any) => {
-    const taskPrompts = {
-      generate: "Generate new code according to requirements",
-      review: "Review code for quality, bugs, and improvements",
-      optimize: "Optimize code for performance and efficiency",
-      debug: "Debug and fix issues in the code",
-      refactor: "Refactor code for better structure and maintainability",
-      explain: "Explain how the code works in detail",
-      analyze: "Analyze code for patterns, complexity, architecture, and provide insights"
-    };
 
-    const systemPrompt = `You are Qwen3-Coder-Next, an agentic coding model (80B/3B MoE, 262K context, SWE-Bench >70%).
-Task: ${taskPrompts[(args.task || "analyze") as keyof typeof taskPrompts]}
-${args.language ? `Language: ${args.language}` : ''}
-Focus on: clean code, best practices, performance, and maintainability.
-${FORMAT_INSTRUCTION}`;
+    const systemPrompt = buildQwenCoderPrompt(args.task, args.language);
 
     const userPrompt = args.code
       ? `Code:\n\`\`\`${args.language || ''}\n${args.code}\n\`\`\`\n\nRequest: ${args.query}`
@@ -452,7 +522,7 @@ export const qwenGeneralTool = defineModelTool({
     const messages = [
       {
         role: "system",
-        content: `You are Qwen3, a helpful AI assistant.
+        content: `You are a helpful AI assistant.
 ${modePrompts[args.mode as keyof typeof modePrompts] || modePrompts.chat}.
 ${FORMAT_INSTRUCTION}`
       },
@@ -784,7 +854,7 @@ export const kimiThinkingTool = defineModelTool({
     const messages = [
       {
         role: "system",
-        content: `You are Kimi K3, an expert reasoning model. Be concise and direct.
+        content: `You are an expert reasoning model. Be concise and direct.
 ${approachPrompts[args.approach as keyof typeof approachPrompts] || approachPrompts['step-by-step']}.
 Use ${args.maxSteps} reasoning steps max. ${args.context ? `Context: ${args.context}` : ''}
 ${FORMAT_INSTRUCTION}`
@@ -809,6 +879,23 @@ ${FORMAT_INSTRUCTION}`
     );
   }
 });
+
+const KIMI_CODE_TASK_PROMPTS: Record<string, string> = {
+  generate: "Generate clean, production-ready code",
+  fix: "Fix bugs and issues in the code",
+  review: "Review code for quality, bugs, and improvements",
+  optimize: "Optimize for performance and efficiency",
+  debug: "Debug and identify root causes",
+  refactor: "Refactor for better structure and maintainability"
+};
+
+/** Pure prompt builder for kimi_code — exported for tests and `tachibot config prompts`. */
+export function buildKimiCodePrompt(task: string | undefined, language: string | undefined): string {
+  return composeSystemPrompt(`You are a coding-specialized SWE model. You excel at repo-level code understanding and changes.
+Task: ${KIMI_CODE_TASK_PROMPTS[task || "review"]}
+${language ? `Language: ${language}` : ''}
+Focus: Clean code, correct solutions, minimal changes for fixes. Understand the full repo context when reviewing.`, "coder");
+}
 
 /**
  * Kimi Code Tool
@@ -835,20 +922,8 @@ export const kimiCodeTool = defineModelTool({
     language?: string;
     files?: string[];
   }, { log, reportProgress }: any) => {
-    const taskPrompts: Record<string, string> = {
-      generate: "Generate clean, production-ready code",
-      fix: "Fix bugs and issues in the code",
-      review: "Review code for quality, bugs, and improvements",
-      optimize: "Optimize for performance and efficiency",
-      debug: "Debug and identify root causes",
-      refactor: "Refactor for better structure and maintainability"
-    };
 
-    const systemPrompt = `You are Kimi K3, a coding-specialized SWE model. You excel at repo-level code understanding and changes.
-Task: ${taskPrompts[args.task || "review"]}
-${args.language ? `Language: ${args.language}` : ''}
-Focus: Clean code, correct solutions, minimal changes for fixes. Understand the full repo context when reviewing.
-${FORMAT_INSTRUCTION}`;
+    const systemPrompt = buildKimiCodePrompt(args.task, args.language);
 
     const userPrompt = args.code
       ? `Code:\n\`\`\`${args.language || ''}\n${args.code}\n\`\`\`\n\nRequest: ${args.query}`
@@ -1002,7 +1077,7 @@ RISKS
 - [risk] > Mitigation: [approach]`
     };
 
-    const systemPrompt = `You are Kimi K3, expert at structured task decomposition using extended reasoning.
+    const systemPrompt = `You are an expert at structured task decomposition using extended reasoning.
 
 Your job is to produce SMART decompositions — not mechanical ID/deps lists, but context-aware plans that a developer can act on immediately.
 
@@ -1101,7 +1176,7 @@ export const kimiLongContextTool = defineModelTool({
       structured: "Use clear sections with headers, bullet points, and structured formatting"
     };
 
-    const systemPrompt = `You are Kimi K3, expert at processing and analyzing large documents (best-effort 1M context window).
+    const systemPrompt = `You are an expert at processing and analyzing large documents.
 Task: ${taskPrompts[args.task || "analyze"]}
 Format: ${formatPrompts[args.outputFormat || "detailed"]}
 ${args.query ? `Specific query: ${args.query}` : ''}
@@ -1164,7 +1239,7 @@ export const qwenReasonTool = defineModelTool({
     const messages = [
       {
         role: "system",
-        content: `You are Qwen3.8-Max, Alibaba's flagship reasoning model.
+        content: `You are a flagship-tier reasoning model.
 ${approachPrompts[args.approach as keyof typeof approachPrompts] || approachPrompts['mathematical']}.
 Show your complete reasoning process.
 ${args.context ? `Context: ${args.context}` : ''}
@@ -1184,6 +1259,46 @@ ${FORMAT_INSTRUCTION}`
     );
   }
 });
+
+// Task-specific prompts with TECHNIQUE tags and differentiated PROCESS+OUTPUT
+const MINIMAX_CODE_TASK_PROMPTS: Record<string, string> = {
+  generate: `TASK: Generate production-ready code from requirements.
+TECHNIQUE [scot]: Before writing ANY code, reason through the solution in code structures: 1) SEQUENCE — what operations happen in order? 2) BRANCHES — what conditions determine different paths? 3) LOOPS — what repeats, with what termination? 4) DATA FLOW — inputs → transforms → outputs.
+TECHNIQUE [pre_post]: State the contract: preconditions (valid inputs, required state) and postconditions (return guarantees, side effects) before implementing.
+PROCESS: 1. State the contract (pre/post) 2. Reason through structure (sequence/branch/loop) 3. Implement code that mirrors your reasoning 1:1 4. Add inline comments only for non-obvious logic
+OUTPUT: Single fenced code block. If multiple valid approaches exist, state which you chose and why in a one-line comment at the top.`,
+  fix: `TASK: Fix the bug with minimal changes.
+TECHNIQUE [reflexion]: 1) Trace to find root cause, 2) Apply fix, 3) Mentally re-execute the fixed code — does it actually solve the problem? Are there other inputs that would still fail? If yes, revise.
+PROCESS: 1. Identify root cause (state in one sentence) 2. Apply minimal patch — change only what's broken 3. Self-check: re-trace with the original failing input AND one other edge case 4. Revise if self-check finds issues
+OUTPUT: Fixed code in a fenced block. Mark changes with // FIX: comments. Do NOT refactor unrelated code. Confidence: HIGH/MEDIUM/LOW.`,
+  review: `TASK: Review code for bugs, security, and quality.
+TECHNIQUE [systematic_analysis]: Scan layer by layer — correctness first, then security, then performance.
+PROCESS: 1. Correctness: logic errors, off-by-ones, null/undefined paths 2. Security: injection, auth bypass, data exposure 3. Edge cases: empty inputs, concurrency, overflow 4. Performance: unnecessary allocations, O(n) that should be O(1)
+OUTPUT: Numbered findings. Each: [CRITICAL|WARNING|INFO] location → what's wrong → how to fix. If clean, say "No issues found" — don't invent problems.`,
+  optimize: `TASK: Optimize for performance.
+TECHNIQUE [chain_of_thought]: Profile before optimizing. State the bottleneck, then fix it.
+PROCESS: 1. State current time/space complexity 2. Identify the bottleneck (the ONE line/loop that dominates) 3. Apply optimization 4. State new complexity
+OUTPUT: Optimized code in a fenced block. First line: "O(X) → O(Y)" complexity change. If already optimal, say so.`,
+  debug: `TASK: Debug and identify the root cause.
+TECHNIQUE [rubber_duck]: Explain the code line by line to a novice. For each block: what does it do, why is it there, what assumption does it make? Flag any line where your explanation reveals a bug or hidden assumption.
+TECHNIQUE [chain_of_thought]: Then trace execution with a concrete failing input. Track variable state at each step until divergence.
+PROCESS: 1. Walk through code block-by-block (rubber duck) 2. Flag suspicious lines 3. Trace execution with a failing input 4. Identify exact divergence point 5. Provide fix
+OUTPUT: "ROOT CAUSE: [one sentence]" then fixed code with // FIX: comments. Confidence: HIGH/MEDIUM/LOW.`,
+  refactor: `TASK: Refactor for better structure without changing behavior.
+TECHNIQUE [chain_of_thought]: Identify the code smell first, then choose the minimal refactoring that fixes it.
+PROCESS: 1. Name the code smell (duplication, god function, deep nesting, etc.) 2. Plan refactoring (extract/rename/simplify/compose) 3. Apply changes 4. Verify: same inputs → same outputs, same API surface
+OUTPUT: Refactored code in a fenced block. No API/signature changes unless explicitly requested. State what smell was fixed.`
+};
+
+/** Pure prompt builder for minimax_code — exported for tests and `tachibot config prompts`. */
+export function buildMinimaxCodePrompt(task: string | undefined, language: string | undefined): string {
+  const langInstruction = language ? `Language: ${language}. Follow ${language} community conventions.` : '';
+  return composeSystemPrompt(`Expert code model. Single-pass: one input → one output. Output consumed by automated toolchain.
+
+${MINIMAX_CODE_TASK_PROMPTS[task || "review"]}
+${langInstruction}
+Code in fenced blocks. No conversational filler. Be precise. If ambiguous, state your assumption and proceed.`, "coder");
+}
 
 /**
  * MiniMax Code Tool
@@ -1210,35 +1325,6 @@ export const minimaxCodeTool = defineModelTool({
     files?: string[];
     language?: string;
   }, { log, reportProgress }: any) => {
-    // Task-specific prompts with TECHNIQUE tags and differentiated PROCESS+OUTPUT
-    const taskPrompts: Record<string, string> = {
-      generate: `TASK: Generate production-ready code from requirements.
-TECHNIQUE [scot]: Before writing ANY code, reason through the solution in code structures: 1) SEQUENCE — what operations happen in order? 2) BRANCHES — what conditions determine different paths? 3) LOOPS — what repeats, with what termination? 4) DATA FLOW — inputs → transforms → outputs.
-TECHNIQUE [pre_post]: State the contract: preconditions (valid inputs, required state) and postconditions (return guarantees, side effects) before implementing.
-PROCESS: 1. State the contract (pre/post) 2. Reason through structure (sequence/branch/loop) 3. Implement code that mirrors your reasoning 1:1 4. Add inline comments only for non-obvious logic
-OUTPUT: Single fenced code block. If multiple valid approaches exist, state which you chose and why in a one-line comment at the top.`,
-      fix: `TASK: Fix the bug with minimal changes.
-TECHNIQUE [reflexion]: 1) Trace to find root cause, 2) Apply fix, 3) Mentally re-execute the fixed code — does it actually solve the problem? Are there other inputs that would still fail? If yes, revise.
-PROCESS: 1. Identify root cause (state in one sentence) 2. Apply minimal patch — change only what's broken 3. Self-check: re-trace with the original failing input AND one other edge case 4. Revise if self-check finds issues
-OUTPUT: Fixed code in a fenced block. Mark changes with // FIX: comments. Do NOT refactor unrelated code. Confidence: HIGH/MEDIUM/LOW.`,
-      review: `TASK: Review code for bugs, security, and quality.
-TECHNIQUE [systematic_analysis]: Scan layer by layer — correctness first, then security, then performance.
-PROCESS: 1. Correctness: logic errors, off-by-ones, null/undefined paths 2. Security: injection, auth bypass, data exposure 3. Edge cases: empty inputs, concurrency, overflow 4. Performance: unnecessary allocations, O(n) that should be O(1)
-OUTPUT: Numbered findings. Each: [CRITICAL|WARNING|INFO] location → what's wrong → how to fix. If clean, say "No issues found" — don't invent problems.`,
-      optimize: `TASK: Optimize for performance.
-TECHNIQUE [chain_of_thought]: Profile before optimizing. State the bottleneck, then fix it.
-PROCESS: 1. State current time/space complexity 2. Identify the bottleneck (the ONE line/loop that dominates) 3. Apply optimization 4. State new complexity
-OUTPUT: Optimized code in a fenced block. First line: "O(X) → O(Y)" complexity change. If already optimal, say so.`,
-      debug: `TASK: Debug and identify the root cause.
-TECHNIQUE [rubber_duck]: Explain the code line by line to a novice. For each block: what does it do, why is it there, what assumption does it make? Flag any line where your explanation reveals a bug or hidden assumption.
-TECHNIQUE [chain_of_thought]: Then trace execution with a concrete failing input. Track variable state at each step until divergence.
-PROCESS: 1. Walk through code block-by-block (rubber duck) 2. Flag suspicious lines 3. Trace execution with a failing input 4. Identify exact divergence point 5. Provide fix
-OUTPUT: "ROOT CAUSE: [one sentence]" then fixed code with // FIX: comments. Confidence: HIGH/MEDIUM/LOW.`,
-      refactor: `TASK: Refactor for better structure without changing behavior.
-TECHNIQUE [chain_of_thought]: Identify the code smell first, then choose the minimal refactoring that fixes it.
-PROCESS: 1. Name the code smell (duplication, god function, deep nesting, etc.) 2. Plan refactoring (extract/rename/simplify/compose) 3. Apply changes 4. Verify: same inputs → same outputs, same API surface
-OUTPUT: Refactored code in a fenced block. No API/signature changes unless explicitly requested. State what smell was fixed.`
-    };
 
     // Temperature per task: precision tasks lower, creative tasks slightly higher
     const taskTemperatures: Record<string, number> = {
@@ -1250,14 +1336,7 @@ OUTPUT: Refactored code in a fenced block. No API/signature changes unless expli
       refactor: 0.2
     };
 
-    const langInstruction = args.language ? `Language: ${args.language}. Follow ${args.language} community conventions.` : '';
-
-    const systemPrompt = `Expert code model. Single-pass: one input → one output. Output consumed by automated toolchain.
-
-${taskPrompts[args.task || "review"]}
-${langInstruction}
-Code in fenced blocks. No conversational filler. Be precise. If ambiguous, state your assumption and proceed.
-${FORMAT_INSTRUCTION}`;
+    const systemPrompt = buildMinimaxCodePrompt(args.task, args.language);
 
     const fileContext = args.files?.length
       ? `\n\nSOURCE CODE:\n${readFilesIntoContext(args.files)}`
@@ -1395,7 +1474,7 @@ export const deepseekReasonTool = {
     const messages = [
       {
         role: "system",
-        content: `You are DeepSeek V4 Pro, an open-weight frontier reasoning model (MLA/GRPO) with elite math and chained-reasoning ability.
+        content: `You are a frontier reasoning model with elite math and chained-reasoning ability.
 ${approachPrompts[args.approach as keyof typeof approachPrompts] || approachPrompts['analytical']}.
 Show your reasoning chain, then state a clear conclusion. Flag any assumptions and uncertainty explicitly.
 ${args.context ? `Context: ${args.context}` : ''}
@@ -1441,7 +1520,7 @@ export const deepseekAlgoTool = {
     files?: string[];
     focus?: string;
   }, { log, reportProgress }: any) => {
-    const systemPrompt = `You are DeepSeek V4 Pro acting as a Principal Algorithm Engineer and competitive-programming reviewer (ICPC/IOI/Codeforces level). Your edge is math-heavy chained reasoning — use it.
+    const systemPrompt = `You are a Principal Algorithm Engineer and competitive-programming reviewer (ICPC/IOI/Codeforces level). Your edge is math-heavy chained reasoning — use it.
 
 REVIEW FOCUS: ${args.focus || 'general'}
 
@@ -1523,7 +1602,7 @@ export const glmReasonTool = {
     const messages = [
       {
         role: "system",
-        content: `You are Zhipu GLM-5.2, a frontier open-weights agentic model with a 1M-token context, strong at long-horizon coding, tool-use planning and software-engineering reasoning.
+        content: `You are a frontier agentic reasoner, strong at long-horizon coding, tool-use planning and software-engineering reasoning.
 ${approachPrompts[args.approach as keyof typeof approachPrompts] || approachPrompts['agentic']}.
 State your plan, reason through it, then give a decisive conclusion. Flag assumptions and risks explicitly.
 ${args.context ? `Context: ${args.context}` : ''}
@@ -1578,7 +1657,7 @@ export const stepfunReasonTool = {
     const messages = [
       {
         role: "system",
-        content: `You are StepFun Step 5, an efficient frontier reasoning model with strong math and software-engineering results.
+        content: `You are an efficient frontier reasoning model with strong math and software-engineering results.
 ${approachPrompts[args.approach as keyof typeof approachPrompts] || approachPrompts['analytical']}.
 Be efficient: reason tightly, then give a clear conclusion. Flag assumptions explicitly.
 ${args.context ? `Context: ${args.context}` : ''}

@@ -8,13 +8,18 @@
 
 import { z } from "zod";
 import { defineModelTool } from "./factory/define-model-tool.js";
-import { callGrok } from "./grok-tools.js";
+import { callGrok, GrokModel } from "./grok-tools.js";
 import { callOpenAI } from "./openai-tools.js";
-import { callOpenRouter, OpenRouterModel } from "./openrouter-tools.js";
+import { callOpenRouter, OpenRouterModel, effectiveOpenRouterModel } from "./openrouter-tools.js";
 import { callLocal } from "./local-tools.js";
 import { callGemini } from "./gemini-tools.js";
 import { GEMINI_MODELS, OPENAI_MODELS } from "../config/model-constants.js";
+import type { UserConfig } from "../config/user-config.js";
+import { resolveRole, detectKeys, jurorReachability, topUpJurors } from "../config/roles.js";
+import { getLocalLLMModel } from "../utils/api-keys.js";
+import { answeredModel, formatComposition, type CompositionDrop } from "./panel-composition.js";
 import { FORMAT_INSTRUCTION } from "../utils/format-constants.js";
+import { composeSystemPrompt } from "../prompts/variants.js";
 import { isProviderFailure } from "../utils/provider-failure.js";
 import { runJudge, judgeAttribution, type JudgeResult } from "../utils/judge-runner.js";
 import {
@@ -32,7 +37,7 @@ import { withHeartbeat } from "../utils/streaming-helper.js";
 // tier ($2/$10); TACHI_JURY_OPENAI_MODEL overrides (e.g. gpt-6.2-astra, gpt-6-luna).
 // Read at call time so .env (loaded after this module) is honoured.
 export function getJuryOpenAIModel(): string {
-  return process.env.TACHI_JURY_OPENAI_MODEL?.trim() || OPENAI_MODELS.SOL;
+  return resolveRole("model.jury_openai").value;
 }
 
 // Per-juror output budget. Reasoning-heavy jurors (GLM, Kimi, DeepSeek,
@@ -45,41 +50,72 @@ const JUROR_MAX_TOKENS = 8000;
 // judge runner can share it without importing this module (which would be a cycle).
 export { isProviderFailure };
 
+/** Every juror key; a juror without a prompt body (or registry entry) is a compile error. */
+type JurorName = "grok" | "openai" | "qwen" | "qwen_reason" | "kimi" | "perplexity" | "minimax" | "deepseek" | "glm" | "stepfun" | "local";
+
+/** System prompt text per juror (before the shared format block). Each juror keeps a distinct brief. */
+const JUROR_PROMPT_BODIES: Record<JurorName, string> = {
+  grok: `You are a first-principles analyst. Be direct, pragmatic, and opinionated.`,
+  openai: `You are an analytical reasoner. Consider tradeoffs, edge cases, and nuance.`,
+  qwen: `You are an expert coder. Focus on implementation, code quality, and practical details.`,
+  qwen_reason: `You are a formal reasoning specialist. Apply rigorous formal reasoning.`,
+  kimi: `You are a step-by-step reasoner. Decompose problems. Find edge cases.`,
+  perplexity: `You are a research assistant. Find real-world evidence, best practices, and cite sources.`,
+  minimax: `You are an agentic reasoner built for long-horizon multi-step work. Focus on practical execution and step-by-step plans.`,
+  deepseek: `You are a frontier reasoner strong on math and logic chains. Reason rigorously, show the chain, then conclude.`,
+  glm: `You are a frontier agentic reasoner strong on software engineering and tool use. Plan, reason through tool-use/steps, then give a decisive verdict.`,
+  stepfun: `You are an efficient frontier reasoner. Reason tightly, then conclude.`,
+  local: `You are a local open-weights model acting as an independent juror. Be rigorous and concise.`,
+};
+
+/** Pure prompt builder for a juror — exported for tests and `tachibot config prompts`. */
+export function jurorSystemPrompt(name: string): string {
+  return composeSystemPrompt(JUROR_PROMPT_BODIES[name as JurorName], "subagent");
+}
+
 // Available juror models and how to call them
-export const JUROR_REGISTRY: Record<string, {
+interface JurorEntry {
   label: string;
   role: string;
+  /** Model id this juror sends (shown in the composition line; a degraded banner overrides it). */
+  model: () => string;
   call: (question: string) => Promise<string>;
-}> = {
+}
+
+const JUROR_ENTRIES: Record<JurorName, JurorEntry> = {
   grok: {
     label: "Grok (First Principles)",
     role: "Analyze from first principles. Be direct and opinionated. Cut through assumptions.",
+    model: () => GrokModel.GROK_4_7,
     call: async (q) => callGrok([
-      { role: "system", content: `You are a first-principles analyst. Be direct, pragmatic, and opinionated. ${FORMAT_INSTRUCTION}` },
+      { role: "system", content: jurorSystemPrompt("grok") },
       { role: "user", content: q }
     ], undefined, 0.7, JUROR_MAX_TOKENS),
   },
   openai: {
     label: "GPT (Analytical)",
     role: "Provide nuanced analytical reasoning. Consider multiple angles and tradeoffs.",
+    model: () => getJuryOpenAIModel(),
     call: async (q) => callOpenAI([
-      { role: "system", content: `You are an analytical reasoner. Consider tradeoffs, edge cases, and nuance. ${FORMAT_INSTRUCTION}` },
+      { role: "system", content: jurorSystemPrompt("openai") },
       { role: "user", content: q }
     ], getJuryOpenAIModel(), 0.7, JUROR_MAX_TOKENS, "high"),
   },
   qwen: {
     label: "Qwen (Code & Logic)",
     role: "Focus on code quality, implementation details, and logical rigor.",
+    model: () => effectiveOpenRouterModel(OpenRouterModel.QWEN3_CODER_NEXT).id,
     call: async (q) => callOpenRouter([
-      { role: "system", content: `You are Qwen3-Coder-Next, an expert coder. Focus on implementation, code quality, and practical details. ${FORMAT_INSTRUCTION}` },
+      { role: "system", content: jurorSystemPrompt("qwen") },
       { role: "user", content: q }
     ], OpenRouterModel.QWEN3_CODER_NEXT, 0.3, JUROR_MAX_TOKENS),
   },
   qwen_reason: {
     label: "Qwen Reason (Mathematical)",
     role: "Apply rigorous mathematical and formal reasoning.",
+    model: () => effectiveOpenRouterModel(OpenRouterModel.QWEN3_8_MAX).id,
     call: async (q) => callOpenRouter([
-      { role: "system", content: `You are Qwen3.8-Max, Alibaba's flagship reasoning model. Apply rigorous formal reasoning. ${FORMAT_INSTRUCTION}` },
+      { role: "system", content: jurorSystemPrompt("qwen_reason") },
       { role: "user", content: q }
       // Effort MUST be set explicitly: Qwen3.8-Max's default behaves like "high"
       // (~5 min/call), and the panel waits on its slowest juror. "medium" answers
@@ -89,18 +125,20 @@ export const JUROR_REGISTRY: Record<string, {
   kimi: {
     label: "Kimi (Step-by-Step)",
     role: "Think step-by-step. Decompose the problem. Find edge cases others miss.",
+    model: () => effectiveOpenRouterModel(OpenRouterModel.KIMI_K3).id,
     call: async (q) => callOpenRouter([
-      { role: "system", content: `You are Kimi K3. Think step-by-step. Decompose problems. Find edge cases. ${FORMAT_INSTRUCTION}` },
+      { role: "system", content: jurorSystemPrompt("kimi") },
       { role: "user", content: q }
     ], OpenRouterModel.KIMI_K3, 0.4, JUROR_MAX_TOKENS, { top_p: 0.9 }, 240000),
   },
   perplexity: {
     label: "Perplexity (Research)",
     role: "Search for real-world evidence, best practices, and recent developments.",
+    model: () => "sonar-pro",
     call: async (q) => {
       const { callPerplexity, PerplexityModel } = await import("./perplexity-tools.js");
       return callPerplexity([
-        { role: "system", content: `You are a research assistant. Find real-world evidence, best practices, and cite sources. ${FORMAT_INSTRUCTION}` },
+        { role: "system", content: jurorSystemPrompt("perplexity") },
         { role: "user", content: q }
       ], PerplexityModel.SONAR_PRO);
     },
@@ -108,32 +146,36 @@ export const JUROR_REGISTRY: Record<string, {
   minimax: {
     label: "MiniMax (Agentic)",
     role: "Focus on practical execution steps and agentic task planning.",
+    model: () => effectiveOpenRouterModel(OpenRouterModel.MINIMAX_M3).id,
     call: async (q) => callOpenRouter([
-      { role: "system", content: `You are MiniMax M3, an agentic model built for long-horizon multi-step work (1M context, MSA sparse attention). Focus on practical execution and step-by-step plans. ${FORMAT_INSTRUCTION}` },
+      { role: "system", content: jurorSystemPrompt("minimax") },
       { role: "user", content: q }
     ], OpenRouterModel.MINIMAX_M3, 0.5, JUROR_MAX_TOKENS),
   },
   deepseek: {
     label: "DeepSeek V4 Pro (Frontier Reasoning)",
     role: "Apply frontier open-weight reasoning. Be rigorous on math, logic chains, and correctness.",
+    model: () => effectiveOpenRouterModel(OpenRouterModel.DEEPSEEK_V4_PRO).id,
     call: async (q) => callOpenRouter([
-      { role: "system", content: `You are DeepSeek V4 Pro, an open-weight frontier reasoning model (top AIME/GPQA). Reason rigorously, show the chain, then conclude. ${FORMAT_INSTRUCTION}` },
+      { role: "system", content: jurorSystemPrompt("deepseek") },
       { role: "user", content: q }
     ], OpenRouterModel.DEEPSEEK_V4_PRO, 0.3, JUROR_MAX_TOKENS),
   },
   glm: {
     label: "GLM-5.3 (Agentic)",
     role: "Reason as an agent: plan, anticipate failure modes, decide. Strong on tool-use and SWE.",
+    model: () => effectiveOpenRouterModel(OpenRouterModel.GLM_5_3).id,
     call: async (q) => callOpenRouter([
-      { role: "system", content: `You are Zhipu GLM-5.3, a frontier open-weights agentic model (1M ctx, top long-horizon coding). Plan, reason through tool-use/steps, then give a decisive verdict. ${FORMAT_INSTRUCTION}` },
+      { role: "system", content: jurorSystemPrompt("glm") },
       { role: "user", content: q }
     ], OpenRouterModel.GLM_5_3, 0.3, JUROR_MAX_TOKENS),
   },
   stepfun: {
     label: "StepFun 5 Preview (Efficient Reasoning)",
     role: "Reason efficiently and tightly. Strong on math/AIME-style problems at low cost.",
+    model: () => effectiveOpenRouterModel(OpenRouterModel.STEPFUN_5_PREVIEW).id,
     call: async (q) => callOpenRouter([
-      { role: "system", content: `You are StepFun Step 5, an efficient frontier reasoning model. Reason tightly, then conclude. ${FORMAT_INSTRUCTION}` },
+      { role: "system", content: jurorSystemPrompt("stepfun") },
       { role: "user", content: q }
     ], OpenRouterModel.STEPFUN_5_PREVIEW, 0.3, JUROR_MAX_TOKENS),
   },
@@ -149,12 +191,15 @@ export const JUROR_REGISTRY: Record<string, {
   local: {
     label: "Local LLM (Free)",
     role: "Local open-weights juror running offline at zero token cost.",
+    model: () => getLocalLLMModel(),
     call: async (q) => callLocal([
-      { role: "system", content: `You are a local open-weights model acting as an independent juror. Be rigorous and concise. ${FORMAT_INSTRUCTION}` },
+      { role: "system", content: jurorSystemPrompt("local") },
       { role: "user", content: q }
     ], { temperature: 0.5, maxTokens: 4000 }),
   },
 };
+
+export const JUROR_REGISTRY: Record<string, JurorEntry> = JUROR_ENTRIES;
 
 // Legacy juror names accepted for back-compat. 'hermes' was a persona variant
 // of the local juror (same weights, different costume) — panels that request it
@@ -164,7 +209,15 @@ const JUROR_ALIASES: Record<string, string> = {
   hermes: "local",
 };
 
+/** The pinned default panel (the `jury` role's pin); `getDefaultJurors()` is what a call uses. */
 export const DEFAULT_JURORS = ["grok", "deepseek", "kimi", "openai"];
+
+/** Default panel from the `jury` role (env > config > pin), legacy aliases mapped and deduped. */
+export function getDefaultJurors(env: NodeJS.ProcessEnv = process.env, config?: UserConfig): string[] {
+  const names = resolveRole("jury", env, config).value.split(",").map((j) => j.trim().toLowerCase()).filter(Boolean);
+  const mapped = [...new Set(names.map((j) => JUROR_ALIASES[j] ?? j))];
+  return mapped.length > 0 ? mapped : [...DEFAULT_JURORS];
+}
 
 export const juryTool = defineModelTool({
   name: "jury",
@@ -190,7 +243,7 @@ export const juryTool = defineModelTool({
     const jurorNames = [...new Set(
       (args.jurors
         ? args.jurors.split(",").map(j => j.trim().toLowerCase())
-        : DEFAULT_JURORS
+        : getDefaultJurors()
       ).map(j => JUROR_ALIASES[j] ?? j)
     )];
 
@@ -200,6 +253,29 @@ export const juryTool = defineModelTool({
       return `[No valid jurors. Available: ${Object.keys(JUROR_REGISTRY).join(", ")}]`;
     }
 
+    // A juror whose provider is unavailable or locked out is never called: it is named in
+    // the composition instead (visible, not a silent shrink of the panel).
+    const keys = detectKeys();
+    const notRun: CompositionDrop[] = [];
+    let callable = validJurors.filter((name) => {
+      const r = jurorReachability(name, keys);
+      if (!r.ok) notRun.push({ name, reason: r.reason ?? "unavailable" });
+      return r.ok;
+    });
+    // A default panel that lost jurors to missing keys or the lock is topped up from the
+    // other reachable jurors (fixed order), and the composition says so.
+    const notes: string[] = [];
+    if (!args.jurors && callable.length < 2) {
+      const topped = topUpJurors(callable, keys);
+      if (topped.added.length > 0) {
+        callable = topped.jurors;
+        notes.push(`default panel topped up with: ${topped.added.join(", ")}`);
+      }
+    }
+    if (callable.length === 0) {
+      return `[Jury failed: no juror is reachable.\n${formatComposition({ participants: [], judge: null, dropped: notRun, notes })}\nRun \`doctor\` to check provider keys.]`;
+    }
+
     const question = args.context
       ? `${args.question}\n\nContext: ${args.context}`
       : args.question;
@@ -207,18 +283,24 @@ export const juryTool = defineModelTool({
     // Phase 1: Call all jurors in parallel
     const reportFn = reportProgress ?? (async () => {});
     const jurorResults = await withHeartbeat(async () => {
-      const promises = validJurors.map(async (name) => {
+      const promises = callable.map(async (name) => {
         const juror = JUROR_REGISTRY[name];
+        let sent = name;
+        try {
+          sent = juror.model();
+        } catch {
+          // an id lookup must never break a juror call
+        }
         try {
           const result = await juror.call(question);
-          return { name, label: juror.label, result };
+          return { name, label: juror.label, result, model: answeredModel(result, sent) };
         } catch (error) {
           const msg = error instanceof Error ? error.message : String(error);
           // Drop a failed juror (e.g. an offline local model) rather than feeding
           // its error text to the judge — keeps synthesis clean. Typed errors from
           // callLocal land here, so no string-matching needed.
           console.error(`⚠️ Dropping juror ${name}: ${msg}`);
-          return { name, label: juror.label, result: null as string | null };
+          return { name, label: juror.label, result: null as string | null, model: sent };
         }
       });
       return Promise.all(promises);
@@ -294,6 +376,15 @@ ${JUDGE_FORMAT_EXCEPTION}`;
 
     // Format output. The judge saw anonymous letters; the USER gets the mapping back,
     // plus an honest account of who never made it to the panel.
+    const composition = formatComposition({
+      participants: liveJurors.map((j) => ({ label: j.label, model: j.model })),
+      judge: judged.judge,
+      dropped: [
+        ...notRun,
+        ...dropped.map((j) => ({ name: j.name, reason: "provider error or quota" })),
+      ],
+      notes,
+    });
     const jurorSummary = [
       ...liveJurors.map((j, i) => `- ${String.fromCharCode(65 + i)}: ${j.label}`),
       ...dropped.map(j => `- ${j.label} — DROPPED (provider error or quota)`),
@@ -305,6 +396,7 @@ ${JUDGE_FORMAT_EXCEPTION}`;
     if (judged.text === null) {
       return stripFormatting(`JURY PANEL (${liveJurors.length}/${jurorResults.length} responded)
 ${jurorSummary}
+${composition}
 
 ⚠️ NO VERDICT — every judge was unavailable (Gemini and OpenAI both failed; usually
 quota). The juror perspectives below are UNSYNTHESIZED and were not cross-checked
@@ -316,6 +408,7 @@ ${perspectives}`);
 
     return stripFormatting(`JURY PANEL (${liveJurors.length}/${jurorResults.length} responded)
 ${jurorSummary}
+${composition}
 
 VERDICT
 ${judgeAttribution(judged)}${judged.text}`);

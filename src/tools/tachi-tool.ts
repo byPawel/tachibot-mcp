@@ -21,7 +21,10 @@ import { callGrok } from "./grok-tools.js";
 import { callGrokEnhanced, GrokModel } from "./grok-enhanced.js";
 import { callPerplexity } from "./perplexity-tools.js";
 import { callOpenRouter, OpenRouterModel } from "./openrouter-tools.js";
-import { callOpenAI, isOpenAIAvailable } from "./openai-tools.js";
+import { callOpenAI, isOpenAIAvailable, openaiSearchTool } from "./openai-tools.js";
+import { searchProviderChain, resolveRole, detectKeys, providerReachable } from "../config/roles.js";
+import { isProviderFailure } from "../utils/provider-failure.js";
+import { degradedBanner, describeFailure, isBillingFailure, modelFallbackEnabled } from "../utils/fallback-policy.js";
 import { OPENAI_MODELS } from "../config/model-constants.js";
 import { FORMAT_INSTRUCTION } from "../utils/format-constants.js";
 import { stripFormatting } from "../utils/format-stripper.js";
@@ -147,44 +150,80 @@ const getModeIcon = (mode: Mode): string => ({
 
 
 /**
- * Research Mode: Web search + synthesis
- * Uses Grok search (live web) → Perplexity fallback
+ * Research Mode: Web search + synthesis.
+ * Tries the `search` role's provider first, then the remaining usable ones in the selector's
+ * order. Advances on a thrown error and on a returned provider-failure string; with the role
+ * set, a later provider's answer is bannered and fallback-off / billing stop the chain.
  */
 async function researchHandler(query: string): Promise<string> {
-  try {
-    // Use Grok search with live web access (recency: week for fresh results)
-    const messages = [
-      {
-        role: "system",
-        content: `You are a research assistant with live web search. Search for: "${query}".
-Focus on recent, accurate information. Provide sources.${FORMAT_INSTRUCTION}`
-      },
-      { role: "user", content: query }
-    ];
-
-    const result = await callGrokEnhanced(messages, {
-      model: GrokModel.GROK_4_20_REASONING,
-      enableLiveSearch: true,
-      searchSources: 20,
-      temperature: 0.3,
-      maxTokens: 4000
-    });
-
-    return result.content;
-  } catch (error) {
-    // Fallback to Perplexity
-    try {
-      const messages = [{ role: "user", content: query }];
-      return await callPerplexity(messages);
-    } catch {
-      // Final fallback to Gemini
-      return await callGemini(
-        query,
-        undefined,
-        `You are a research assistant. Provide comprehensive, well-sourced information.${FORMAT_INSTRUCTION}`
-      );
+  // Role unset (default): the long-standing order Grok -> Perplexity -> Gemini, filtered by
+  // lock-aware availability. A role set by env or config drives the chain instead.
+  const keys = detectKeys();
+  const roleSet = resolveRole("search").source !== "default";
+  const chain = roleSet
+    ? searchProviderChain()
+    : (["grok", "perplexity", "gemini"] as const).filter((p) => providerReachable(p, keys));
+  if (chain.length === 0) {
+    if (keys.locked) {
+      return "[No search provider available under the provider lock. Web search needs roles.search=openai (tachibot config set roles.search openai, or TACHI_SEARCH=openai) and AZURE_ALLOW_WEB_SEARCH=1 (Azure search uses Bing grounding, outside the compliance boundary). Run `doctor` for details.]";
     }
+    return "[No search provider configured. Set PERPLEXITY_API_KEY, GROK_API_KEY, OPENAI_API_KEY or GOOGLE_API_KEY, or run `doctor`.]";
   }
+
+  const attempt = async (provider: string): Promise<string> => {
+    switch (provider) {
+      case "grok": {
+        // Live web access (recency: week for fresh results)
+        const result = await callGrokEnhanced(
+          [
+            {
+              role: "system",
+              content: `You are a research assistant with live web search. Search for: "${query}".
+Focus on recent, accurate information. Provide sources.${FORMAT_INSTRUCTION}`
+            },
+            { role: "user", content: query }
+          ],
+          {
+            model: GrokModel.GROK_4_20_REASONING,
+            enableLiveSearch: true,
+            searchSources: 20,
+            temperature: 0.3,
+            maxTokens: 4000
+          }
+        );
+        return result.content;
+      }
+      case "perplexity":
+        return await callPerplexity([{ role: "user", content: query }]);
+      case "openai":
+        return String(await openaiSearchTool.execute({ query, searchContextSize: "medium" }, { log: () => {} }));
+      default:
+        return await callGemini(
+          query,
+          undefined,
+          `You are a research assistant. Provide comprehensive, well-sourced information.${FORMAT_INSTRUCTION}`
+        );
+    }
+  };
+
+  // A role the user set is a model choice: a swap to another provider follows the fallback
+  // policy (banner, TACHI_MODEL_FALLBACK=off, never on billing). The unset default chain keeps
+  // its long-standing behaviour.
+  let lastFailure = "";
+  for (const provider of chain) {
+    try {
+      const out = await attempt(provider);
+      if (!isProviderFailure(out)) {
+        return roleSet && provider !== chain[0] ? degradedBanner(chain[0], provider, describeFailure(lastFailure)) + out : out;
+      }
+      lastFailure = out;
+    } catch (error) {
+      lastFailure = `[${provider} search failed: ${error instanceof Error ? error.message : String(error)}]`;
+    }
+    if (roleSet && (!modelFallbackEnabled() || isBillingFailure(lastFailure))) return lastFailure;
+    console.error(`[tachi research] ${provider} failed, trying the next search provider`);
+  }
+  return lastFailure;
 }
 
 /**
@@ -198,7 +237,7 @@ async function solveHandler(query: string): Promise<string> {
   try {
     const qwenResult = await callOpenRouter(
       [
-        { role: "system", content: `You are Qwen3-Coder. Debug and solve the code problem. Provide working code.${FORMAT_INSTRUCTION}` },
+        { role: "system", content: `You are a coding assistant. Debug and solve the code problem. Provide working code.${FORMAT_INSTRUCTION}` },
         { role: "user", content: query }
       ],
       OpenRouterModel.QWEN3_CODER,

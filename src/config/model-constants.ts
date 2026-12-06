@@ -4,6 +4,8 @@
  * Use these constants instead of hardcoded strings in workflows and tools
  */
 
+import { resolveRole } from "./roles.js";
+
 // =============================================================================
 // OPENAI MODELS (provider-based naming)
 // =============================================================================
@@ -111,7 +113,7 @@ export const OPENAI_REASONING = {
 export const GEMINI_PRO_DEFAULT = "gemini-4-carbon";
 /** Active Gemini Pro-tier model: TACHI_GEMINI_PRO_MODEL override, else Gemini 4 Carbon. */
 export function getGeminiProModel(): string {
-  return process.env.TACHI_GEMINI_PRO_MODEL?.trim() || GEMINI_PRO_DEFAULT;
+  return resolveRole("model.gemini_pro").value;
 }
 export const GEMINI_MODELS = {
   // Pro tier — getters so the env override is read at call time, not at import time

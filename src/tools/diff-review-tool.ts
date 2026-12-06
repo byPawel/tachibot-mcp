@@ -2,17 +2,18 @@
  * diff_review — multi-model, diff-AWARE code review.
  * Differs from openai_code_review (whole-file, single model) and jury (free-
  * text, no code structure): reviewers are scoped to the changed lines, then a
- * judge dedupes and severity-ranks into ONE actionable list (Gemini, falling back
- * to gpt-5.6-sol, then to raw unmerged findings — see utils/judge-runner.ts).
- * NOTE: still REGISTERED behind a Gemini key (registry.ts:143) even though the judge
- * can now run on OpenAI — relaxing that gate to (Gemini OR OpenAI) is a follow-up.
+ * judge dedupes and severity-ranks into ONE actionable list (the `judge` role's provider
+ * first, the other second, then raw unmerged findings — see utils/judge-runner.ts).
+ * Registered by capability (canRunPanel, roles.ts), not by a Gemini key.
  */
 import { z } from "zod";
 import { defineModelTool } from "./factory/define-model-tool.js";
 import { callOpenRouter, OpenRouterModel } from "./openrouter-tools.js";
 import { callOpenAI } from "./openai-tools.js";
 import { runJudge, judgeAttribution, type JudgeResult } from "../utils/judge-runner.js";
-import { hasOpenAIApiKey, hasOpenRouterApiKey } from "../utils/api-keys.js";
+import { detectKeys, providerReachability, type KeySet } from "../config/roles.js";
+import { effectiveOpenRouterModel } from "./openrouter-tools.js";
+import { formatComposition, type CompositionDrop } from "./panel-composition.js";
 import { OPENAI_MODELS } from "../config/model-constants.js";
 import { readFilesIntoContext } from "../utils/file-reader.js";
 import { FORMAT_INSTRUCTION } from "../utils/format-constants.js";
@@ -67,16 +68,21 @@ ${args.diff}
 ${body}`;
 }
 
-function buildPanel(): Panelist[] {
+function buildPanel(keys: KeySet): { panel: Panelist[]; notRun: CompositionDrop[] } {
   const panel: Panelist[] = [];
-  if (hasOpenRouterApiKey()) {
+  const notRun: CompositionDrop[] = [];
+  const router = providerReachability("openrouter", keys);
+  if (!router.ok) {
+    notRun.push({ name: "Kimi K3", reason: router.reason! }, { name: "DeepSeek V4 Pro", reason: router.reason! });
+  } else {
     panel.push({
       key: "kimi",
       label: "Kimi K3 (SWE regressions)",
+      model: effectiveOpenRouterModel(OpenRouterModel.KIMI_K3).id,
       call: (q) =>
         callOpenRouter(
           [
-            { role: "system", content: `You are Kimi K3, an SWE-specialized reviewer. Hunt regressions and missed edge cases in diffs. ${FORMAT_INSTRUCTION}` },
+            { role: "system", content: `You are an SWE-specialized reviewer. Hunt regressions and missed edge cases in diffs. ${FORMAT_INSTRUCTION}` },
             { role: "user", content: q },
           ],
           OpenRouterModel.KIMI_K3,
@@ -87,10 +93,11 @@ function buildPanel(): Panelist[] {
     panel.push({
       key: "deepseek",
       label: "DeepSeek V4 Pro (correctness & security)",
+      model: effectiveOpenRouterModel(OpenRouterModel.DEEPSEEK_V4_PRO).id,
       call: (q) =>
         callOpenRouter(
           [
-            { role: "system", content: `You are DeepSeek V4 Pro reviewing a diff. Rigorously verify correctness of the new logic and security of new data flows. ${FORMAT_INSTRUCTION}` },
+            { role: "system", content: `You are reviewing a diff. Rigorously verify correctness of the new logic and security of new data flows. ${FORMAT_INSTRUCTION}` },
             { role: "user", content: q },
           ],
           OpenRouterModel.DEEPSEEK_V4_PRO,
@@ -99,10 +106,14 @@ function buildPanel(): Panelist[] {
         ),
     });
   }
-  if (hasOpenAIApiKey()) {
+  const gpt = providerReachability("openai", keys);
+  if (!gpt.ok) {
+    notRun.push({ name: "GPT-6 Astra", reason: gpt.reason! });
+  } else {
     panel.push({
       key: "gpt",
       label: "GPT-6 Astra (intent & API-contract)",
+      model: OPENAI_MODELS.DEFAULT,
       call: (q) =>
         callOpenAI(
           [
@@ -116,7 +127,7 @@ function buildPanel(): Panelist[] {
         ),
     });
   }
-  return panel;
+  return { panel, notRun };
 }
 
 export const diffReviewTool = defineModelTool({
@@ -134,9 +145,9 @@ export const diffReviewTool = defineModelTool({
     if (!args.diff?.trim()) {
       return "Error: 'diff' is required — paste the unified diff (e.g. `git diff` output).";
     }
-    const panel = buildPanel();
+    const { panel, notRun } = buildPanel(detectKeys());
     if (panel.length === 0) {
-      return "Error: no reviewers available — diff_review needs OPENROUTER_API_KEY and/or OPENAI_API_KEY in addition to the Gemini key. Run `doctor` for setup status.";
+      return `Error: no reviewers available — diff_review needs OPENROUTER_API_KEY and/or OPENAI_API_KEY (and a judge: GOOGLE_API_KEY or OPENAI_API_KEY). Run \`doctor\` for setup status.\n${formatComposition({ participants: [], judge: null, dropped: notRun })}`;
     }
     const reviewerPrompt = buildDiffReviewerPrompt(args);
     const perspectives = await withHeartbeat(
@@ -159,13 +170,22 @@ export const diffReviewTool = defineModelTool({
       10000,
     )) as JudgeResult;
     const roster = perspectives.map((p) => p.label).join(", ");
+    const composition = formatComposition({
+      participants: perspectives,
+      judge: judged.judge,
+      dropped: [
+        ...notRun,
+        ...panel.filter((pn) => !perspectives.some((r) => r.label === pn.label))
+          .map((pn) => ({ name: pn.label, reason: "provider error or quota" })),
+      ],
+    });
     // Reviewers already ran and billed; hand back their raw findings rather than losing
     // the panel because the synthesis step had no judge available.
     if (judged.text === null) {
       const raw = perspectives.map((p) => `=== ${p.label} ===\n${p.text}`).join("\n\n");
-      return `DIFF REVIEW (${perspectives.length} reviewers: ${roster})\n\n⚠️ NO MERGE VERDICT — every judge was unavailable (usually quota). Findings below are UNMERGED and NOT deduplicated or severity-ranked; they may contradict each other or misread the diff.\n\n${raw}`;
+      return `DIFF REVIEW (${perspectives.length} reviewers: ${roster})\n${composition}\n\n⚠️ NO MERGE VERDICT — every judge was unavailable (usually quota). Findings below are UNMERGED and NOT deduplicated or severity-ranked; they may contradict each other or misread the diff.\n\n${raw}`;
     }
-    return `DIFF REVIEW (${perspectives.length} reviewers: ${roster})\n\n${judgeAttribution(judged)}${judged.text}`;
+    return `DIFF REVIEW (${perspectives.length} reviewers: ${roster})\n${composition}\n\n${judgeAttribution(judged)}${judged.text}`;
   },
 });
 

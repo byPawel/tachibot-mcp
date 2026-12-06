@@ -19,10 +19,17 @@ import {
   hasGeminiApiKey,
   hasOpenRouterApiKey,
   hasLocalLLM,
+  isProviderLocked,
 } from "../utils/api-keys.js";
 import { getActiveProfile, getProfileSource } from "../utils/tool-config.js";
 import { toolRouter } from "./tool-router.js";
-import { PROVIDER_GROUPS } from "./provider-catalog.js";
+import { PROVIDER_GROUPS, PANEL_TOOLS } from "./provider-catalog.js";
+import { canRunPanel, ROLES } from "../config/roles.js";
+import { describeCandidate, findCandidates, findWarnings } from "../models/catalog.js";
+import { readCatalogCache } from "../models/catalog-cache.js";
+import { buildRoleRows } from "../config/role-view.js";
+import { getUserConfigPath, loadUserConfig } from "../config/user-config.js";
+import { promptWarnings } from "../prompts/variants.js";
 
 const RULE = "─".repeat(48);
 
@@ -37,6 +44,60 @@ function renderKeyStatus(): string {
     return `  ${mark} ${label} (${hint})${note}`;
   });
   return rows.join("\n");
+}
+
+/**
+ * ROLES: what THIS server process loaded (the call's config snapshot, i.e. the last valid
+ * config) and its env — the same rows as `tachibot config`, built by the same function.
+ */
+function renderRoles(): { roles: string; warnings: string } {
+  const loaded = loadUserConfig();
+  const { rows, warnings: roleWarnings } = buildRoleRows(process.env, loaded.config);
+  const wId = Math.max(4, ...rows.map((r) => r.id.length));
+  const wVal = Math.max(9, ...rows.map((r) => r.value.length));
+  const lines = [`  ${"role".padEnd(wId)}  ${"preferred".padEnd(wVal)}  ${"source".padEnd(7)}  effective`];
+  for (const r of rows) {
+    const eff = r.effective === null ? `none — ${r.reason ?? "unavailable"}` : r.effective === r.value ? "same" : `${r.effective}${r.reason ? ` — ${r.reason}` : ""}`;
+    lines.push(`  ${r.id.padEnd(wId)}  ${r.value.padEnd(wVal)}  ${r.source.padEnd(7)}  ${eff}`);
+    if (r.note) lines.push(`  ${" ".repeat(wId)}  -> ${r.note}`);
+  }
+  lines.push(`  Config file: ${getUserConfigPath()}`);
+  try {
+    // D1: mark a file on disk that differs from what this call runs on (picked up next call).
+    const onDisk = loadUserConfig(getUserConfigPath()).config;
+    if (JSON.stringify(onDisk) !== JSON.stringify(loaded.config)) {
+      lines.push("  The file on disk differs from the config this call loaded; the next tool call picks it up.");
+    }
+  } catch { /* reading config never throws; belt and braces */ }
+  const warnings = [...new Set([...loaded.warnings, ...roleWarnings, ...promptWarnings(process.env, loaded.config)])];
+  return {
+    roles: lines.join("\n"),
+    warnings: warnings.length ? warnings.map((w) => `  ${w}`).join("\n") : "  None.",
+  };
+}
+
+/** One line per panel tool; an unregistered panel states why. */
+function renderPanels(): string {
+  return PANEL_TOOLS.map((p) => {
+    const c = canRunPanel(p);
+    return c.ok
+      ? `  ✓ ${p} (judge: ${c.judge}; ${c.participants.length} participant${c.participants.length === 1 ? "" : "s"})`
+      : `  ✗ ${p} not registered: ${c.reason}`;
+  }).join("\n");
+}
+
+/** MODEL FRESHNESS: from the on-disk cache only; doctor never touches the network. */
+function renderModelFreshness(): string {
+  if (isProviderLocked()) return "  Model listing refresh and `tachibot models` are disabled under the provider lock (no request made).";
+  const cache = readCatalogCache();
+  if (!cache) return "  No cache yet — run: tachibot models";
+  const lines = [`  Listing cache age: ${cache.ageHours.toFixed(1)} h (fetched ${cache.fetchedAt.slice(0, 10)})`];
+  const candidates = findCandidates(ROLES, cache.models);
+  const warnings = findWarnings(ROLES, cache.models);
+  for (const c of candidates) lines.push(`  ${describeCandidate(c)}`);
+  for (const w of warnings) lines.push(`  ${w.roleId}: ${w.detail}`);
+  if (candidates.length === 0 && warnings.length === 0) lines.push("  Every pin is listed; no newer candidate.");
+  return lines.join("\n");
 }
 
 /**
@@ -106,9 +167,10 @@ export const doctorTool = defineModelTool({
     const hiddenByProvider: string[] = [];
     for (const g of PROVIDER_GROUPS) {
       gatedTotal += g.tools.length;
-      if (!g.available()) {
-        gatedHidden += g.tools.length;
-        hiddenByProvider.push(`  ✗ ${g.label}: ${g.tools.length} tool(s) hidden (set ${g.envHint})`);
+      const hidden = g.hiddenCount ? g.hiddenCount() : g.available() ? 0 : g.tools.length;
+      if (hidden > 0) {
+        gatedHidden += hidden;
+        hiddenByProvider.push(`  ✗ ${g.label}: ${hidden} tool(s) hidden (set ${g.envHint})`);
       }
     }
     const gatedVisible = gatedTotal - gatedHidden;
@@ -126,6 +188,9 @@ export const doctorTool = defineModelTool({
     // (d) Try-this-first suggestion, tailored to available keys
     const suggestion = suggestFirstStep();
 
+    // (e) Roles and config warnings, from this server's loaded config
+    const roles = renderRoles();
+
     return [
       "TACHIBOT DOCTOR",
       "═".repeat(48),
@@ -140,6 +205,22 @@ export const doctorTool = defineModelTool({
       hiddenSummary,
       "  Note: think, focus, nextThought, tachi, doctor + workflow/prompt tools",
       "  are always on (no key needed); profile membership still applies.",
+      "",
+      "ROLES",
+      RULE,
+      roles.roles,
+      "",
+      "WARNINGS",
+      RULE,
+      roles.warnings,
+      "",
+      "PANEL TOOLS",
+      RULE,
+      renderPanels(),
+      "",
+      "MODEL FRESHNESS",
+      RULE,
+      renderModelFreshness(),
       "",
       "ACTIVE PROFILE",
       RULE,

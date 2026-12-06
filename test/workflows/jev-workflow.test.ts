@@ -52,6 +52,16 @@ beforeEach(() => {
 
 const QUESTIONS = { ok: { type: "noul", instructions: "Is the answer grounded?" } };
 
+describe("workflow jev_decide honours the model.jev role", () => {
+  afterEach(() => { delete process.env.TACHI_MODEL_JEV; });
+  it("a step without model sends and reports the TACHI_MODEL_JEV override", async () => {
+    process.env.TACHI_MODEL_JEV = "typesafe/jev-1.14";
+    const { modelUsed } = await executeWorkflowTool("jev_decide", { state: "s", questions: QUESTIONS });
+    expect(captured.body.model).toBe("typesafe/jev-1.14");
+    expect(modelUsed).toBe("typesafe/jev-1.14");
+  });
+});
+
 describe("tool-mapper routes jev_decide to the System One endpoint", () => {
   it("sends state + questions to /systemone, not chat-completions or OpenAI", async () => {
     const { result, modelUsed } = await executeWorkflowTool("jev_decide", {

@@ -18,4 +18,4 @@ Red-team a plan with the `plan_critique` tool.
 
 ## Requirements
 
-Needs GEMINI (judge) plus OPENROUTER, GROK, or OPENAI keys (critics self-drop). If the tool returns a "no critics available" error, show the user its message.
+Needs a judge key (Gemini or OpenAI; the `judge` role picks, the other is the fallback) plus an OPENROUTER, GROK, or OPENAI key for the critics (critics without a key are skipped and listed on a `NOT RUN` line). If the tool returns a "no critics available" error, show the user its message.

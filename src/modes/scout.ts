@@ -2,6 +2,8 @@ import { ModelRouter } from '../workflows/model-router.js';
 import { getScoutModels, getDefaultModels } from '../config/model-defaults.js';
 import { GROK_MODELS, getGeminiProModel } from '../config/model-constants.js';
 import { getGrokApiKey } from '../utils/api-keys.js';
+import { detectKeys, resolveRole } from '../config/roles.js';
+import type { UserConfig } from '../config/user-config.js';
 import { createProgressStream, createMultiModelReporter } from '../utils/progress-stream.js';
 import { smartAPIClient } from '../utils/smart-api-client.js';
 import { providerRouter, ProviderConfig } from '../utils/provider-router.js';
@@ -110,15 +112,44 @@ interface ScoutVariant {
   providers?: string[]; // NEW - provider priority order
 }
 
+type ScoutProvider = 'perplexity' | 'grok' | 'both';
+
+/**
+ * Which search provider Scout asks: an explicit option, the legacy DEFAULT_SEARCH_PROVIDER=both,
+ * the `search` role when it was set by env or config, then the variant's default. Scout has
+ * only Perplexity and Grok branches, so a role value of openai/gemini is skipped here. Read at
+ * call time (never cached) so a config edit applies to the next call.
+ */
+export function resolveScoutProvider(
+  options: { searchProvider?: ScoutProvider },
+  variantDefault?: ScoutProvider,
+  env: NodeJS.ProcessEnv = process.env,
+  config?: UserConfig,
+): ScoutProvider {
+  if (options.searchProvider) return options.searchProvider;
+  if (env.DEFAULT_SEARCH_PROVIDER?.trim().toLowerCase() === 'both') return 'both';
+  const role = resolveRole('search', env, config);
+  if (role.source !== 'default' && (role.value === 'perplexity' || role.value === 'grok')) return role.value;
+  return variantDefault || 'perplexity';
+}
+
+/** A named provider whose key is missing yields the other one when its key is present. */
+export function scoutProviderWithKeys(
+  provider: ScoutProvider,
+  keys: { perplexity: boolean; grok: boolean },
+): ScoutProvider {
+  if (provider === 'perplexity' && !keys.perplexity && keys.grok) return 'grok';
+  if (provider === 'grok' && !keys.grok && keys.perplexity) return 'perplexity';
+  return provider;
+}
+
 export class Scout {
-  private defaultSearchProvider: 'perplexity' | 'grok' | 'both';
   private grokApiKey: string | undefined;
   private perplexityApiKey: string | undefined;
   private modelRouter: ModelRouter;
 
   constructor() {
-    // Load configuration from environment
-    this.defaultSearchProvider = (process.env.DEFAULT_SEARCH_PROVIDER as 'perplexity' | 'grok' | 'both') || 'perplexity';
+    // Load configuration from environment (the search provider is resolved per call)
     this.grokApiKey = getGrokApiKey();
     this.perplexityApiKey = process.env.PERPLEXITY_API_KEY;
     this.modelRouter = new ModelRouter();
@@ -183,8 +214,12 @@ export class Scout {
     const progressStream = createProgressStream(4);
     progressStream.start(`Scout (${options.variant || 'research_scout'})`);
 
-    // Determine search provider
-    const searchProvider = options.searchProvider || variant.defaultProvider || this.defaultSearchProvider;
+    // Determine search provider (availability from the shared, lock-aware detectKeys)
+    const keys = detectKeys();
+    const searchProvider = scoutProviderWithKeys(
+      resolveScoutProvider(options, variant.defaultProvider),
+      { perplexity: keys.perplexity, grok: keys.grok },
+    );
 
     // Cost control for Grok live search
     const maxSearchSources = options.maxSearchSources || this.getSourceLimit(options.variant || 'research_scout');

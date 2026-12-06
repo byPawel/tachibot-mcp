@@ -225,6 +225,16 @@ AZURE_OPENAI_DEPLOYMENTS=gpt-6.2-astra=corp-astra,gpt-6.2-sol=corp-sol
 
 Unmapped models are sent under their own id. Not yet verified against a live Azure resource.
 
+You can also keep the deployment names in the config file instead of the environment:
+
+```bash
+tachibot config azure                              # show the mappings and where each comes from
+tachibot config azure map gpt-6.2-sol corp-sol     # map a model id to a deployment name
+tachibot config azure unmap gpt-6.2-sol
+```
+
+The file stores deployment names only. The endpoint, the key and the transport switch stay in the environment. If `AZURE_OPENAI_DEPLOYMENTS` also maps a model id, the environment wins for that id; ids it does not mention use the file. Mappings have no effect until Azure is selected. See [Roles and the config file](CONFIGURATION.md#roles-and-the-config-file).
+
 Once Azure is selected, a missing endpoint or credential, a non-https URL, or a mistyped
 transport value disables the OpenAI tools rather than falling back to api.openai.com. (Plain http is accepted only for
 `localhost` / `127.0.0.1`, for a local mock.)
@@ -236,9 +246,12 @@ TACHI_PROVIDER_LOCK=azure    # implies the Azure transport; TACHI_OPENAI_TRANSPO
 # AZURE_ALLOW_WEB_SEARCH=1   # opt in to openai_search (Bing grounding leaves the compliance boundary)
 ```
 
-With the lock on, only the OpenAI tools (running on Azure) and the keyless tools register,
-whatever other API keys are present, and any `fetch` to a host other than your Azure resource
-or localhost is refused. The server exits at startup if the lock value is mistyped or the
+With the lock on, only the OpenAI tools (running on Azure), a local model and the keyless tools
+can run, whatever other API keys are present, and any `fetch` to a host other than your Azure
+resource or localhost is refused. The review panels register: `diff_review` and `plan_critique`
+with one Azure GPT reviewer and the Azure judge, and `jury` when the Azure OpenAI juror and a
+local juror on a loopback address are both usable. `tachibot models --refresh`, `--probe` and the
+startup model-listing request are off under the lock. The server exits at startup if the lock value is mistyped or the
 Azure config is unusable. The guard covers `fetch` requests made by the server process; it is
 not an OS-level firewall.
 

@@ -17,12 +17,18 @@ import {
   hasOpenRouterApiKey,
   hasLocalLLM,
 } from "../utils/api-keys.js";
+import { canRunPanel, type PanelName } from "../config/roles.js";
+
+/** Panel tools, registered by capability (canRunPanel) rather than by one key. */
+export const PANEL_TOOLS: readonly PanelName[] = ["jury", "diff_review", "plan_critique"];
 
 export interface ProviderGroup {
   /** Human label, e.g. "Grok / xAI" */
   label: string;
   /** Env var(s) that unlock this group, e.g. "XAI_API_KEY or GROK_API_KEY" */
   envHint: string;
+  /** Tools of this group that are hidden right now; defaults to all or none by `available()` */
+  hiddenCount?: () => number;
   /** True when the required key/opt-in is present */
   available: () => boolean;
   /** Tool names gated behind this provider */
@@ -76,17 +82,21 @@ export const PROVIDER_GROUPS: ProviderGroup[] = [
     label: "Gemini / Google",
     envHint: "GOOGLE_API_KEY or GEMINI_API_KEY",
     available: hasGeminiApiKey,
-    note: "also powers the jury judge",
     tools: [
       "gemini_brainstorm",
       "gemini_analyze_code",
       "gemini_analyze_text",
       "gemini_judge",
       "gemini_search",
-      "jury",
-      "diff_review",
-      "plan_critique",
     ],
+  },
+  {
+    label: "Panels",
+    envHint: "a judge key (GOOGLE_API_KEY/GEMINI_API_KEY or OPENAI_API_KEY) plus enough panelists",
+    available: () => PANEL_TOOLS.some((p) => canRunPanel(p).ok),
+    hiddenCount: () => PANEL_TOOLS.filter((p) => !canRunPanel(p).ok).length,
+    note: "register by capability: an effective judge plus the panel's minimum participants",
+    tools: [...PANEL_TOOLS],
   },
   {
     label: "OpenRouter",
