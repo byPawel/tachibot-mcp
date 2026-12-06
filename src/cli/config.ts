@@ -250,7 +250,7 @@ export function renderConfigScreen(view: ConfigView): string {
 
   out.push(
     "! = the provider key for that row is missing. 'used by (shares this model)' lists tools on the same pinned model; only the role named in the row is changed by setting it.",
-    "Change: tachibot config set roles.judge openai   ·   Menu: tachibot config   ·   Prompt text: tachibot config prompts <tool>",
+    "Change: tachibot config set roles.judge openai   ·   Menu: tachibot config   ·   Prompt text: tachibot config prompts <tool>   ·   Which tool for which job: tachibot info",
     `Keys read from: ${view.envFile ? `this shell and the server .env (${tilde(view.envFile)})` : "this shell; no server .env found"}. Keys set only in an MCP client's env block are not visible here, so ! can be a false alarm; run the doctor tool inside the client for the server's own view.`,
     "Shows the config file on disk; a running server picks a change up on its next tool call.",
   );
