@@ -5,12 +5,10 @@
  * maintainer's recommendation and what would actually run from this shell. No network.
  */
 
-import * as path from "node:path";
-import { fileURLToPath } from "node:url";
 import { ROLES, canRunPanel, detectKeys, providerReachable, resolveEffective } from "../config/roles.js";
 import { loadUserConfig, getUserConfigPath, type UserConfig } from "../config/user-config.js";
 import { STRENGTHS, STRENGTHS_AS_OF, type Pick, type Strength } from "../config/strengths.js";
-import { loadServerEnv } from "../utils/load-env.js";
+import { prepareCliEnv } from "./cli-env.js";
 
 export interface InfoPick {
   tool: string;
@@ -133,8 +131,7 @@ export interface InfoCliOptions {
 /** Entry point for `tachibot info [task] [--json]`. Returns the exit code. */
 export async function runInfoCli(argv: string[], opts: InfoCliOptions = {}): Promise<number> {
   if (!opts.noEnvLoad) {
-    const here = path.dirname(fileURLToPath(import.meta.url));
-    loadServerEnv(opts.envPath ?? path.resolve(here, "../../../.env"));
+    prepareCliEnv(opts.envPath);
   }
   const json = argv.includes("--json");
   const rest = argv.filter((a) => a !== "--json");

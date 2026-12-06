@@ -29,9 +29,7 @@ import { PROMPT_ROLES, PROMPT_VARIANTS, promptWarnings, resolvePromptVariant, ty
 import { PROMPT_BUILDERS } from "../prompts/builders.js";
 import { getAzureOpenAIConfig, isAzureOpenAISelected } from "../utils/api-keys.js";
 import { isGatewayEnabled } from "../utils/openrouter-gateway.js";
-import { loadServerEnv } from "../utils/load-env.js";
-import * as path from "node:path";
-import { fileURLToPath } from "node:url";
+import { prepareCliEnv } from "./cli-env.js";
 
 export interface ConfigIO {
   out: (s: string) => void;
@@ -567,9 +565,8 @@ export async function runConfigMenu(io: ConfigIO, rl: MenuReadline): Promise<voi
 
 /** Entry point for `tachibot config ...`. Sets process.exitCode; the bin dispatcher exits with it. */
 export async function runConfigCli(argv: string[], opts: { envPath?: string } = {}): Promise<void> {
-  // Same .env, same override rule as the server (dist/src/cli -> project root).
-  const here = path.dirname(fileURLToPath(import.meta.url));
-  const loaded = loadServerEnv(opts.envPath ?? path.resolve(here, "../../../.env"));
+  // Same .env, same override rule as the server; a lock found there installs the egress guard.
+  const loaded = prepareCliEnv(opts.envPath);
   const io: ConfigIO = {
     out: (s) => console.log(s),
     file: getUserConfigPath(),

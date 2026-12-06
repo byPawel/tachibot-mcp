@@ -68,7 +68,8 @@ export async function refreshCatalog(
 
 /**
  * One refresh at server start, never awaited by startup. Silent (stdout is the MCP channel),
- * never throws, skipped under the lock or when TACHI_MODEL_UPDATES=off.
+ * never throws, skipped under the lock, when TACHI_MODEL_UPDATES=off, or when NO_UPDATE_CHECK is
+ * 1/true (the existing opt-out for startup network calls).
  */
 export async function backgroundRefreshCatalog(
   opts: { file?: string; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv } = {},
@@ -76,6 +77,7 @@ export async function backgroundRefreshCatalog(
   try {
     const env = opts.env ?? process.env;
     if (env.TACHI_MODEL_UPDATES?.trim().toLowerCase() === "off" || isProviderLocked(env)) return;
+    if (env.NO_UPDATE_CHECK === "1" || env.NO_UPDATE_CHECK === "true") return;
     const cache = readCatalogCache(opts.file);
     if (cache && cache.ageHours < CACHE_MAX_AGE_HOURS) return;
     await refreshCatalog({ file: opts.file, fetchImpl: opts.fetchImpl });

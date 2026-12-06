@@ -19,6 +19,7 @@ import {
   hasGeminiApiKey,
   hasOpenRouterApiKey,
   hasLocalLLM,
+  isProviderLocked,
 } from "../utils/api-keys.js";
 import { getActiveProfile, getProfileSource } from "../utils/tool-config.js";
 import { toolRouter } from "./tool-router.js";
@@ -54,6 +55,7 @@ function renderPanels(): string {
 
 /** MODEL FRESHNESS: from the on-disk cache only; doctor never touches the network. */
 function renderModelFreshness(): string {
+  if (isProviderLocked()) return "  Model listing refresh and `tachibot models` are disabled under the provider lock (no request made).";
   const cache = readCatalogCache();
   if (!cache) return "  No cache yet — run: tachibot models";
   const lines = [`  Listing cache age: ${cache.ageHours.toFixed(1)} h (fetched ${cache.fetchedAt.slice(0, 10)})`];

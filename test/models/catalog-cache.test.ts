@@ -27,8 +27,8 @@ test("lock skips fetch for refresh, background refresh and probe", async () => {
   expect(await refreshCatalog({ file, fetchImpl: f as any })).toEqual({ ok: false, reason: "provider lock" });
   await backgroundRefreshCatalog({ file, fetchImpl: f as any });
   const lines: string[] = [];
-  expect(await runModelsCli(["--probe", "z-ai/glm-5.4"], { out: (s) => lines.push(s), file, fetchImpl: f as any })).toBe(1);
-  expect(await runModelsCli(["--refresh", "--exit-code"], { out: (s) => lines.push(s), file, fetchImpl: f as any })).toBe(1);
+  expect(await runModelsCli(["--probe", "z-ai/glm-5.4"], { out: (s) => lines.push(s), noEnvLoad: true, file, fetchImpl: f as any })).toBe(1);
+  expect(await runModelsCli(["--refresh", "--exit-code"], { out: (s) => lines.push(s), noEnvLoad: true, file, fetchImpl: f as any })).toBe(1);
   expect(f).not.toHaveBeenCalled();
   expect(lines.join("\n")).toContain("provider lock");
 });
@@ -77,7 +77,7 @@ describe("exit codes", () => {
   const withRow = (extra: any[]) => bigListing(60, extra);
   const run = (argv: string[], fetchImpl: typeof fetch) => {
     const lines: string[] = [];
-    return runModelsCli(argv, { out: (s) => lines.push(s), file, fetchImpl }).then((code) => ({ code, text: lines.join("\n") }));
+    return runModelsCli(argv, { out: (s) => lines.push(s), noEnvLoad: true, file, fetchImpl }).then((code) => ({ code, text: lines.join("\n") }));
   };
   test("0 when nothing to report, 2 on candidates/warnings, 1 on failed fetch (cache untouched)", async () => {
     // Every pinned id listed, no candidate: build from PINS.
@@ -108,7 +108,7 @@ test("probe sends the key only in the Authorization header and never prints it",
   process.env.OPENROUTER_API_KEY = "sk-or-secret-123";
   const f = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ model: "z-ai/glm-5.4", usage: { cost: 0.0001 } }) })) as any;
   const lines: string[] = [];
-  const code = await runModelsCli(["--probe", "z-ai/glm-5.4"], { out: (s) => lines.push(s), file, fetchImpl: f });
+  const code = await runModelsCli(["--probe", "z-ai/glm-5.4"], { out: (s) => lines.push(s), noEnvLoad: true, file, fetchImpl: f });
   expect(code).toBe(0);
   expect(lines.join("\n")).toContain("answered by: z-ai/glm-5.4");
   expect(lines.join("\n")).not.toContain("secret");
@@ -131,7 +131,7 @@ test("probe flags an answer from a different model than requested", async () => 
   process.env.OPENROUTER_API_KEY = "sk-or-secret-123";
   const f = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ model: "z-ai/glm-5.3" }) })) as any;
   const lines: string[] = [];
-  await runModelsCli(["--probe", "z-ai/glm-5.4"], { out: (s) => lines.push(s), file, fetchImpl: f });
+  await runModelsCli(["--probe", "z-ai/glm-5.4"], { out: (s) => lines.push(s), noEnvLoad: true, file, fetchImpl: f });
   expect(lines.join("\n")).toContain("answered by z-ai/glm-5.3 — NOT the requested z-ai/glm-5.4");
 });
 
@@ -140,13 +140,32 @@ test("probe accepts dated canonical ids of the requested model", async () => {
   for (const [id, answered] of [["z-ai/glm-5.3", "z-ai/glm-5.3-20260816"], ["typesafe/jev-1.13", "typesafe/jev-1.13-20260917"]]) {
     const f = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ model: answered }) })) as any;
     const lines: string[] = [];
-    await runModelsCli(["--probe", id], { out: (s) => lines.push(s), file, fetchImpl: f });
+    await runModelsCli(["--probe", id], { out: (s) => lines.push(s), noEnvLoad: true, file, fetchImpl: f });
     expect(lines.join("\n")).not.toContain("NOT the requested");
   }
   // canonical slug from the cache row
   await refreshCatalog({ file, fetchImpl: okFetch(bigListing(60, [row("a/b", { canonical_slug: "a/b-special" })])) });
   const f = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ model: "a/b-special" }) })) as any;
   const lines: string[] = [];
-  await runModelsCli(["--probe", "a/b"], { out: (s) => lines.push(s), file, fetchImpl: f });
+  await runModelsCli(["--probe", "a/b"], { out: (s) => lines.push(s), noEnvLoad: true, file, fetchImpl: f });
   expect(lines.join("\n")).not.toContain("NOT the requested");
+});
+
+test("NO_UPDATE_CHECK=1 or true skips the background refresh", async () => {
+  const f = jest.fn(okFetch(bigListing(60)) as any);
+  for (const v of ["1", "true"]) {
+    await backgroundRefreshCatalog({ file, fetchImpl: f as any, env: { NO_UPDATE_CHECK: v } });
+  }
+  expect(f).not.toHaveBeenCalled();
+  await backgroundRefreshCatalog({ file, fetchImpl: f as any, env: { NO_UPDATE_CHECK: "0" } });
+  expect(f).toHaveBeenCalledTimes(1);
+});
+
+test("doctor's MODEL FRESHNESS says it is disabled under the provider lock", async () => {
+  process.env.TACHI_PROVIDER_LOCK = "azure";
+  const { doctorTool } = await import("../../src/tools/doctor-tool.js");
+  const out = String(await doctorTool.execute({} as any, { log: { info: () => {} } }));
+  const section = out.slice(out.indexOf("MODEL FRESHNESS"), out.indexOf("ACTIVE PROFILE"));
+  expect(section).toContain("disabled under the provider lock");
+  expect(section).not.toContain("run: tachibot models");
 });
