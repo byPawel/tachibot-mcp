@@ -11,6 +11,10 @@
 import { loadUserConfig, type UserConfig } from "./user-config.js";
 import { PINS } from "./model-pins.js";
 import { isKeyShaped } from "./key-shape.js";
+import { isLoopbackUrl } from "../utils/provider-lock.js";
+
+/** local-tools.ts default (Ollama) when LOCAL_LLM_BASE_URL is unset. */
+const DEFAULT_LOCAL_LLM_URL = "http://localhost:11434/v1";
 import {
   hasGeminiApiKey,
   hasGrokApiKey,
@@ -195,11 +199,6 @@ export function resolveRole(
   return { id, value: role.pinned, source: "default", warnings };
 }
 
-export function resolveAllRoles(env: NodeJS.ProcessEnv = process.env, config?: UserConfig): ResolvedRole[] {
-  const cfg = config ?? loadUserConfig().config;
-  return ROLES.map((r) => resolveRole(r.id, env, cfg));
-}
-
 export function roleForPinnedModel(modelId: string): RoleDef | undefined {
   return ROLES.find((r) => r.kind === "model" && r.pinned === modelId);
 }
@@ -226,7 +225,8 @@ export function detectKeys(env: NodeJS.ProcessEnv = process.env): KeySet {
     grok: hasGrokApiKey(env),
     perplexity: hasPerplexityApiKey(env),
     openrouter: hasOpenRouterApiKey(env),
-    local: hasLocalLLM(env),
+    // Under the lock the fetch guard allows loopback only: a remote LOCAL_LLM_BASE_URL is not reachable.
+    local: hasLocalLLM(env) && (!isProviderLocked(env) || isLoopbackUrl(env.LOCAL_LLM_BASE_URL || DEFAULT_LOCAL_LLM_URL)),
     locked: isProviderLocked(env),
   };
 }

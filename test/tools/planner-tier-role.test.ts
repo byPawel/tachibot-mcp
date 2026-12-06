@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { getPlannerTier, ALL_WORKFLOW_STEPS } from "../../src/tools/planner-tools.js";
 import { validateRoleValue } from "../../src/config/roles.js";
-import { EMPTY_USER_CONFIG, saveUserConfig } from "../../src/config/user-config.js";
+import { EMPTY_USER_CONFIG } from "../../src/config/user-config.js";
+import { saveUserConfig } from "../helpers/write-config.js";
 
 let saved: Record<string, string | undefined> = {};
 let dir: string;

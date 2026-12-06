@@ -24,6 +24,7 @@ import { callOpenRouter, OpenRouterModel } from "./openrouter-tools.js";
 import { callOpenAI, isOpenAIAvailable, openaiSearchTool } from "./openai-tools.js";
 import { searchProviderChain, resolveRole, detectKeys, providerReachable } from "../config/roles.js";
 import { isProviderFailure } from "../utils/provider-failure.js";
+import { degradedBanner, describeFailure, isBillingFailure, modelFallbackEnabled } from "../utils/fallback-policy.js";
 import { OPENAI_MODELS } from "../config/model-constants.js";
 import { FORMAT_INSTRUCTION } from "../utils/format-constants.js";
 import { stripFormatting } from "../utils/format-stripper.js";
@@ -151,16 +152,21 @@ const getModeIcon = (mode: Mode): string => ({
 /**
  * Research Mode: Web search + synthesis.
  * Tries the `search` role's provider first, then the remaining usable ones in the selector's
- * order. Advances on a thrown error and on a returned provider-failure string.
+ * order. Advances on a thrown error and on a returned provider-failure string; with the role
+ * set, a later provider's answer is bannered and fallback-off / billing stop the chain.
  */
 async function researchHandler(query: string): Promise<string> {
   // Role unset (default): the long-standing order Grok -> Perplexity -> Gemini, filtered by
   // lock-aware availability. A role set by env or config drives the chain instead.
   const keys = detectKeys();
-  const chain = resolveRole("search").source === "default"
-    ? (["grok", "perplexity", "gemini"] as const).filter((p) => providerReachable(p, keys))
-    : searchProviderChain();
+  const roleSet = resolveRole("search").source !== "default";
+  const chain = roleSet
+    ? searchProviderChain()
+    : (["grok", "perplexity", "gemini"] as const).filter((p) => providerReachable(p, keys));
   if (chain.length === 0) {
+    if (keys.locked) {
+      return "[No search provider available under the provider lock. Web search needs roles.search=openai (tachibot config set roles.search openai, or TACHI_SEARCH=openai) and AZURE_ALLOW_WEB_SEARCH=1 (Azure search uses Bing grounding, outside the compliance boundary). Run `doctor` for details.]";
+    }
     return "[No search provider configured. Set PERPLEXITY_API_KEY, GROK_API_KEY, OPENAI_API_KEY or GOOGLE_API_KEY, or run `doctor`.]";
   }
 
@@ -200,15 +206,21 @@ Focus on recent, accurate information. Provide sources.${FORMAT_INSTRUCTION}`
     }
   };
 
+  // A role the user set is a model choice: a swap to another provider follows the fallback
+  // policy (banner, TACHI_MODEL_FALLBACK=off, never on billing). The unset default chain keeps
+  // its long-standing behaviour.
   let lastFailure = "";
   for (const provider of chain) {
     try {
       const out = await attempt(provider);
-      if (!isProviderFailure(out)) return out;
+      if (!isProviderFailure(out)) {
+        return roleSet && provider !== chain[0] ? degradedBanner(chain[0], provider, describeFailure(lastFailure)) + out : out;
+      }
       lastFailure = out;
     } catch (error) {
       lastFailure = `[${provider} search failed: ${error instanceof Error ? error.message : String(error)}]`;
     }
+    if (roleSet && (!modelFallbackEnabled() || isBillingFailure(lastFailure))) return lastFailure;
     console.error(`[tachi research] ${provider} failed, trying the next search provider`);
   }
   return lastFailure;

@@ -2,7 +2,7 @@ import { ModelRouter } from '../workflows/model-router.js';
 import { getScoutModels, getDefaultModels } from '../config/model-defaults.js';
 import { GROK_MODELS, getGeminiProModel } from '../config/model-constants.js';
 import { getGrokApiKey } from '../utils/api-keys.js';
-import { resolveRole } from '../config/roles.js';
+import { detectKeys, resolveRole } from '../config/roles.js';
 import type { UserConfig } from '../config/user-config.js';
 import { createProgressStream, createMultiModelReporter } from '../utils/progress-stream.js';
 import { smartAPIClient } from '../utils/smart-api-client.js';
@@ -214,10 +214,11 @@ export class Scout {
     const progressStream = createProgressStream(4);
     progressStream.start(`Scout (${options.variant || 'research_scout'})`);
 
-    // Determine search provider
+    // Determine search provider (availability from the shared, lock-aware detectKeys)
+    const keys = detectKeys();
     const searchProvider = scoutProviderWithKeys(
       resolveScoutProvider(options, variant.defaultProvider),
-      { perplexity: !!this.perplexityApiKey, grok: !!this.grokApiKey },
+      { perplexity: keys.perplexity, grok: keys.grok },
     );
 
     // Cost control for Grok live search

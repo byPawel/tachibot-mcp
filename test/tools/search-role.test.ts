@@ -20,9 +20,11 @@ jest.unstable_mockModule(PERPLEXITY_MODULE, () => ({ ...realPerplexity, callPerp
 jest.unstable_mockModule(GROK_ENHANCED_MODULE, () => ({ ...realGrokEnhanced, callGrokEnhanced: mockGrok }));
 jest.unstable_mockModule(GEMINI_MODULE, () => ({ ...realGemini, callGemini: mockGemini }));
 
-const { toolRouter, ToolCategory, searchToolNames } = await import("../../src/tools/tool-router.js");
+const { toolRouter, ToolCategory } = await import("../../src/tools/tool-router.js");
+const searchToolNames = () => toolRouter.getToolNames(ToolCategory.SEARCH);
 const { selectSearchProvider, searchProviderChain } = await import("../../src/config/roles.js");
-const { EMPTY_USER_CONFIG, saveUserConfig } = await import("../../src/config/user-config.js");
+const { EMPTY_USER_CONFIG } = await import("../../src/config/user-config.js");
+const { saveUserConfig } = await import("../helpers/write-config.js");
 const { resolveScoutProvider, scoutProviderWithKeys } = await import("../../src/modes/scout.js");
 const { openaiSearchTool } = await import("../../src/tools/openai-tools.js");
 const { getTachiTools } = await import("../../src/tools/tachi-tool.js");
@@ -199,6 +201,55 @@ describe("tachi research mode", () => {
     mockPerplexity.mockResolvedValue("perplexity answer");
     expect(await research()).toContain("perplexity answer");
     expect(mockGrok).not.toHaveBeenCalled();
+  });
+  describe("a set search role that swaps provider", () => {
+    const savedFallback = process.env.TACHI_MODEL_FALLBACK;
+    afterEach(() => { if (savedFallback === undefined) delete process.env.TACHI_MODEL_FALLBACK; else process.env.TACHI_MODEL_FALLBACK = savedFallback; });
+
+    test("an answer from a later provider starts with the degraded banner", async () => {
+      setKeys({ grok: true, perplexity: true });
+      process.env.TACHI_SEARCH = "perplexity";
+      mockPerplexity.mockResolvedValue("[Perplexity error: 503 overloaded]");
+      mockGrok.mockResolvedValue({ content: "grok answer" });
+      const out = await research();
+      expect(out).toMatch(/\[degraded: perplexity unavailable — [^\]]+; answered by grok\]/);
+      expect(out).toContain("grok answer");
+    });
+    test("TACHI_MODEL_FALLBACK=off stops after the first provider", async () => {
+      setKeys({ grok: true, perplexity: true });
+      process.env.TACHI_SEARCH = "perplexity";
+      process.env.TACHI_MODEL_FALLBACK = "off";
+      mockPerplexity.mockRejectedValue(new Error("boom"));
+      mockGrok.mockResolvedValue({ content: "grok answer" });
+      const out = await research();
+      expect(mockGrok).not.toHaveBeenCalled();
+      expect(out).toContain("perplexity search failed: boom");
+    });
+    test("a billing failure never advances", async () => {
+      setKeys({ grok: true, perplexity: true });
+      process.env.TACHI_SEARCH = "perplexity";
+      mockPerplexity.mockResolvedValue("[Perplexity error: insufficient_quota]");
+      mockGrok.mockResolvedValue({ content: "grok answer" });
+      const out = await research();
+      expect(mockGrok).not.toHaveBeenCalled();
+      expect(out).toContain("insufficient_quota");
+    });
+    test("role unset: the default chain advances without a banner (unchanged)", async () => {
+      setKeys({ grok: true, perplexity: true });
+      process.env.TACHI_MODEL_FALLBACK = "off";
+      mockGrok.mockRejectedValue(new Error("x"));
+      mockPerplexity.mockResolvedValue("perplexity answer");
+      const out = await research();
+      expect(out).toContain("perplexity answer");
+      expect(out).not.toContain("[degraded:");
+    });
+  });
+  test("lock on, role unset: the message says what helps under the lock", async () => {
+    Object.assign(process.env, { TACHI_PROVIDER_LOCK: "azure", AZURE_OPENAI_ENDPOINT: "https://r.openai.azure.com", AZURE_OPENAI_API_KEY: "az" });
+    const out = await research();
+    expect(out).toContain("roles.search=openai");
+    expect(out).toContain("AZURE_ALLOW_WEB_SEARCH=1");
+    expect(out).not.toContain("PERPLEXITY_API_KEY");
   });
   test("no search provider configured returns the message without a call", async () => {
     expect(await research()).toMatch(/No search provider configured/);

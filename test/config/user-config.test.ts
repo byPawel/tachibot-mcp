@@ -8,10 +8,10 @@ import {
   currentConfig,
   getUserConfigPath,
   loadUserConfig,
-  saveUserConfig,
   updateUserConfig,
   withConfigSnapshot,
 } from "../../src/config/user-config.js";
+import { saveUserConfig } from "../helpers/write-config.js";
 
 let dir: string;
 let file: string;

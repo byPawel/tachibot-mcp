@@ -198,19 +198,6 @@ export function loadUserConfig(file?: string): LoadResult {
   }
 }
 
-function writeAtomic(config: UserConfig, file: string): void {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(config, null, 2) + "\n");
-  fs.renameSync(tmp, file);
-}
-
-export function saveUserConfig(config: UserConfig, file?: string): void {
-  const target = path.resolve(file ?? getUserConfigPath());
-  writeAtomic(config, target);
-  lastValid.set(target, config);
-}
-
 function sleepSync(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }

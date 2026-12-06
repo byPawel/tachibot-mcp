@@ -5,7 +5,6 @@ import {
   ROLES,
   canRunPanel,
   detectKeys,
-  resolveAllRoles,
   resolveEffective,
   resolveRole,
   roleForPinnedModel,
@@ -64,9 +63,6 @@ describe("resolveRole", () => {
   test("every usedBy entry is a registered tool name", () => {
     const known = new Set(PROVIDER_GROUPS.flatMap((g) => g.tools).concat(["tachi", "scout", "planner_maker"]));
     for (const r of ROLES) for (const t of r.usedBy) expect(known.has(t)).toBe(true);
-  });
-  test("resolveAllRoles covers every role", () => {
-    expect(resolveAllRoles({}, cfg({})).map((r) => r.id)).toEqual(ROLES.map((r) => r.id));
   });
 });
 
@@ -232,5 +228,18 @@ describe("list roles are case-folded", () => {
   test("TACHI_JURY_DEFAULT=Grok,Kimi works", () => {
     expect(resolveRole("jury", { TACHI_JURY_DEFAULT: "Grok,Kimi" }, cfg({}))).toMatchObject({ value: "grok,kimi", source: "env", warnings: [] });
     expect(resolveRole("jury", {}, cfg({ jury: "DeepSeek,HERMES" }))).toMatchObject({ value: "deepseek,local", source: "config" });
+  });
+});
+
+describe("local juror under the lock (M4)", () => {
+  const lock = { TACHI_PROVIDER_LOCK: "azure", AZURE_OPENAI_ENDPOINT: "https://r.openai.azure.com", AZURE_OPENAI_API_KEY: "z" };
+  test("counts only when LOCAL_LLM_BASE_URL is loopback (or unset: the Ollama default)", () => {
+    expect(detectKeys({ ...lock, LOCAL_LLM_BASE_URL: "http://127.0.0.1:1234/v1" }).local).toBe(true);
+    expect(detectKeys({ ...lock, LOCAL_LLM_MODEL: "hermes3" }).local).toBe(true);
+    expect(detectKeys({ ...lock, LOCAL_LLM_BASE_URL: "https://gpu.example.com/v1" }).local).toBe(false);
+    expect(canRunPanel("jury", detectKeys({ ...lock, LOCAL_LLM_BASE_URL: "https://gpu.example.com/v1" }), lock).ok).toBe(false);
+  });
+  test("unlocked, a remote local server still counts", () => {
+    expect(detectKeys({ LOCAL_LLM_BASE_URL: "https://gpu.example.com/v1" }).local).toBe(true);
   });
 });

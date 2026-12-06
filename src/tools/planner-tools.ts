@@ -745,7 +745,7 @@ ${DISTILL_SUFFIX}`,
     id: "critique",
     phase: "Critique",
     tool: "openai_reason",
-    thinking: "Pre-mortem + adversarial review. GPT-6.1 Sol assumes this implementation has FAILED in production, then works backward to find why. Combines pre-mortem analysis (Klein 2007) with devil's advocate critique. When code is provided, it hunts for security vulnerabilities and performance issues in the actual implementation.",
+    thinking: "Pre-mortem + adversarial review. The OpenAI critic assumes this implementation has FAILED in production, then works backward to find why. Combines pre-mortem analysis (Klein 2007) with devil's advocate critique. When code is provided, it hunts for security vulnerabilities and performance issues in the actual implementation.",
     buildParams: (task, _context, codeContext, answers, prior) => ({
       query: `PRE-MORTEM + CRITIQUE: Assume this implementation FAILED in production 3 months from now. Work backward to find why.
 
@@ -777,7 +777,7 @@ ${DISTILL_SUFFIX}`,
       // GPT-6 Sol tier: same xhigh effort as Astra at 1/4 the price ($2/$10 vs $8/$40)
       model: OPENAI_MODELS.SOL,
     }),
-    description: "Find holes and gaps (GPT-6 Sol tier)",
+    description: "Find holes and gaps (OpenAI critic)",
     dokoroType: "progress",
   },
 

@@ -407,6 +407,11 @@ export class ToolRouter {
     return selected;
   }
   
+  /** Names of every tool the router knows for a category, available or not. */
+  getToolNames(category: ToolCategory): string[] {
+    return (this.registry[category] || []).map((t) => t.name);
+  }
+
   /**
    * Get fallback chain for a category
    */
@@ -541,7 +546,3 @@ export class ToolRouter {
 
 // Export singleton instance with default preferences
 export const toolRouter = new ToolRouter();
-/** Names of the tools the router offers for SEARCH (test and doctor helper). */
-export function searchToolNames(): string[] {
-  return (toolRouter as unknown as { registry: Record<string, ToolCapability[]> }).registry[ToolCategory.SEARCH].map((t) => t.name);
-}

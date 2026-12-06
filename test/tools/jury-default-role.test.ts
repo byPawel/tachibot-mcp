@@ -16,7 +16,8 @@ jest.unstable_mockModule(GEMINI_MODULE, () => ({ ...realGemini, callGemini: mock
 jest.unstable_mockModule(OPENAI_MODULE, () => ({ callOpenAI: mockOpenAI }));
 
 const { getDefaultJurors, DEFAULT_JURORS, JUROR_REGISTRY, juryTool } = await import("../../src/tools/jury-tool.js");
-const { EMPTY_USER_CONFIG, wrapToolExecute, saveUserConfig } = await import("../../src/config/user-config.js");
+const { EMPTY_USER_CONFIG, wrapToolExecute } = await import("../../src/config/user-config.js");
+const { saveUserConfig } = await import("../helpers/write-config.js");
 
 describe("getDefaultJurors", () => {
   test("default panel comes from the role", () => {

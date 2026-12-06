@@ -11,10 +11,8 @@ import { z } from "zod";
 import { defineModelTool } from "./factory/define-model-tool.js";
 import { getOpenRouterApiKey } from "../utils/api-keys.js";
 import { resolveRole } from "../config/roles.js";
-import { JEV_MODELS } from "../config/model-constants.js";
 
 export const JEV_API_URL = "https://openrouter.ai/api/v1/systemone";
-export const JEV_DEFAULT_MODEL: string = JEV_MODELS.JEV_1_13;
 /** Active Jev model: TACHI_MODEL_JEV / config role override, else the pin. Used by the tool and the workflow mapper. */
 export function getJevModel(): string {
   return resolveRole("model.jev").value;

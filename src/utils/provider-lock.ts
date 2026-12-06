@@ -56,6 +56,15 @@ function isLoopbackHost(hostname: string): boolean {
   return host === "localhost" || host === "[::1]" || /^127(\.\d{1,3}){3}$/.test(host);
 }
 
+/** Whether a URL points at a loopback host (unparseable: false). */
+export function isLoopbackUrl(url: string): boolean {
+  try {
+    return isLoopbackHost(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
 /** May this URL be requested? Unlocked: always. Locked: the Azure origin or loopback only. */
 export function isEgressAllowed(url: string, env: Env = process.env): boolean {
   if (!isProviderLocked(env)) return true;

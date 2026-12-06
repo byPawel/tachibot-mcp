@@ -69,16 +69,24 @@ jobs:
           exit 1
         fi
         gh label create model-watch --force --color BFD4F2 --description "Weekly model catalog check"
-        number=$(gh issue list --label model-watch --author "app/github-actions" --state open --limit 1 --json number --jq '.[0].number // empty')
+        # The one issue is selected by label AND exact title. The author filter narrows the first
+        # lookup; if it matches nothing (e.g. a different bot login), the second lookup without it
+        # still finds the issue, so a wrong author filter can never open a second one.
+        title="Model watch: updates available"
+        jq_pick='[.[] | select(.title == "Model watch: updates available")][0].number // empty'
+        number=$(gh issue list --label model-watch --author "app/github-actions" --state open --limit 100 --json number,title --jq "$jq_pick")
+        if [ -z "$number" ]; then
+          number=$(gh issue list --label model-watch --state open --limit 100 --json number,title --jq "$jq_pick")
+        fi
         if [ -n "$number" ]; then
           gh issue edit "$number" --body-file report.md
         else
-          gh issue create --title "Model watch: updates available" --label model-watch --body-file report.md
+          gh issue create --title "$title" --label model-watch --body-file report.md
         fi
 
     - name: Close the model-watch issue when the check is clean
       if: steps.check.outputs.code == '0'
       run: |
-        for number in $(gh issue list --label model-watch --author "app/github-actions" --state open --limit 100 --json number --jq '.[].number'); do
+        for number in $(gh issue list --label model-watch --author "app/github-actions" --state open --limit 100 --json number,title --jq '.[] | select(.title == "Model watch: updates available") | .number'); do
           gh issue close "$number" --comment "Model watch: the latest check is clean (no candidates or warnings)."
         done

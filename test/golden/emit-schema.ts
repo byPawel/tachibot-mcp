@@ -199,6 +199,13 @@ let cachedEmitted: EmittedTool[] | null = null;
  * Result is cached for the process (importing server-main.ts is a one-time, global
  * side effect). Idempotent and deterministic.
  */
+let capturedTools: CapturedTool[] = [];
+
+/** The wrapped tools exactly as server-main handed them to FastMCP (after getEmittedTools()). */
+export function getCapturedTools(): CapturedTool[] {
+  return capturedTools;
+}
+
 export async function getEmittedTools(): Promise<EmittedTool[]> {
   if (cachedEmitted) return cachedEmitted;
 
@@ -328,6 +335,7 @@ export async function getEmittedTools(): Promise<EmittedTool[]> {
   // (`this.#tools.filter(t => t.name !== tool.name); push(tool)`).
   const byName = new Map<string, CapturedTool>();
   for (const t of captured) byName.set(t.name, t);
+  capturedTools = [...byName.values()];
   const dedupedTools = [...byName.values()];
 
   const session = new (FastMCPSession as unknown as {
