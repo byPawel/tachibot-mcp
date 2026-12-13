@@ -6,11 +6,11 @@
  */
 
 import path from "node:path";
-import { ROLES, resolveRole, type RoleDef } from "../config/roles.js";
+import { ROLES, type RoleDef } from "../config/roles.js";
 import { priceChange } from "./auto-eligibility.js";
 import { loadUserConfig, type UserConfig } from "../config/user-config.js";
 import { getGeminiApiKey, getGrokApiKey, getOpenRouterApiKey, isProviderLocked } from "../utils/api-keys.js";
-import { refreshNativeCatalogIfStale } from "./native-catalog.js";
+import { refreshNativeCatalogIfStale, type NativeProvider } from "./native-catalog.js";
 import { getOpenAITransport } from "../utils/openai-transport.js";
 import { candidateForRole, decideAuto, recordProbe, type AutoFiles } from "./auto-state.js";
 import { getCatalogCachePath, readCatalogCache } from "./catalog-cache.js";
@@ -35,6 +35,8 @@ function scrub(text: string, ...secrets: Array<string | undefined>): string {
   return out.replace(/\b(sk-[A-Za-z0-9_-]{12,}|xai-[A-Za-z0-9_-]{12,}|AIza[A-Za-z0-9_-]{20,})/g, "[key]").slice(0, 300);
 }
 
+const hasText = (v: unknown): boolean => typeof v === "string" && v.trim().length > 0;
+
 /** A dated snapshot of `id`: `<id>-YYYYMMDD` or `<id>-YYYY-MM-DD`. Any other suffix is another model. */
 const isSnapshotOf = (answered: string, id: string): boolean =>
   answered.startsWith(`${id}-`) && /^(\d{8}|\d{4}-\d{2}-\d{2})$/.test(answered.slice(id.length + 1));
@@ -50,7 +52,7 @@ export async function probeOpenRouterModel(
   opts: { key: string; fetchImpl?: typeof fetch; reasoning?: boolean; canonicalSlug?: string; timeoutMs?: number },
 ): Promise<ProbeResult> {
   const doFetch = opts.fetchImpl ?? globalThis.fetch;
-  const body: Record<string, unknown> = { model: id, max_tokens: 16, messages: [{ role: "user", content: "Reply with OK" }] };
+  const body: Record<string, unknown> = { model: id, max_tokens: 256, messages: [{ role: "user", content: "Reply with OK" }] };
   if (opts.reasoning) body.reasoning_effort = "low";
   const started = Date.now();
   try {
@@ -62,16 +64,16 @@ export async function probeOpenRouterModel(
     });
     const latencyMs = Date.now() - started;
     const data: any = await res.json().catch(() => null);
-    const answeredBy = typeof data?.model === "string" ? data.model : undefined;
+    const answeredBy = typeof data?.model === "string" ? scrub(data.model).slice(0, 120) : undefined;
     const cost = typeof data?.usage?.cost === "number" ? data.usage.cost : undefined;
     if (!res.ok) {
       return { ok: false, status: res.status, answeredBy, latencyMs, cost, error: scrub(String(data?.error?.message ?? "request failed"), opts.key) };
     }
-    if (data?.error || !Array.isArray(data?.choices) || data.choices.length === 0 || !answeredBy) {
+    if (data?.error || !hasText(data?.choices?.[0]?.message?.content) || !answeredBy) {
       return { ok: false, status: res.status, answeredBy, latencyMs, cost, error: scrub(String(data?.error?.message ?? "the response carried no completion"), opts.key) };
     }
     if (!isRequestedModel(answeredBy, id, opts.canonicalSlug)) {
-      return { ok: false, status: res.status, answeredBy, latencyMs, cost, error: `answered by ${answeredBy}, not the requested ${id}` };
+      return { ok: false, status: res.status, answeredBy, latencyMs, cost, error: `answered by ${scrub(answeredBy).slice(0, 80)}, not the requested ${id}` };
     }
     return { ok: true, status: res.status, answeredBy, latencyMs, cost };
   } catch (e) {
@@ -100,15 +102,18 @@ export async function probeOpenAIModel(
     });
     const latencyMs = Date.now() - started;
     const data: any = await res.json().catch(() => null);
-    const answeredBy = typeof data?.model === "string" ? data.model : undefined;
+    const answeredBy = typeof data?.model === "string" ? scrub(data.model).slice(0, 120) : undefined;
     if (!res.ok) {
       return { ok: false, status: res.status, answeredBy, latencyMs, error: scrub(String(data?.error?.message ?? "request failed"), ...Object.values(transport.headers)) };
     }
-    if (data?.error || !Array.isArray(data?.output) || !answeredBy) {
+    const text = Array.isArray(data?.output)
+      ? data.output.flatMap((o: any) => (o?.type === "message" && Array.isArray(o.content) ? o.content : [])).map((c: any) => c?.text).find(hasText)
+      : undefined;
+    if (data?.error || data?.status !== "completed" || !text || !answeredBy) {
       return { ok: false, status: res.status, answeredBy, latencyMs, error: scrub(String(data?.error?.message ?? "the response carried no output"), ...Object.values(transport.headers)) };
     }
     if (!isRequestedModel(answeredBy, id)) {
-      return { ok: false, status: res.status, answeredBy, latencyMs, error: `answered by ${answeredBy}, not the requested ${id}` };
+      return { ok: false, status: res.status, answeredBy, latencyMs, error: `answered by ${scrub(answeredBy).slice(0, 80)}, not the requested ${id}` };
     }
     return { ok: true, status: res.status, answeredBy, latencyMs };
   } catch (e) {
@@ -139,7 +144,7 @@ async function probePost(
     const latencyMs = Date.now() - started;
     const data: any = await res.json().catch(() => null);
     const raw = answeredOf(data);
-    const answeredBy = typeof raw === "string" ? raw : undefined;
+    const answeredBy = typeof raw === "string" ? scrub(raw).slice(0, 120) : undefined;
     if (!res.ok) {
       return { ok: false, status: res.status, answeredBy, latencyMs, error: scrub(String(data?.error?.message ?? "request failed"), secret) };
     }
@@ -148,7 +153,7 @@ async function probePost(
     }
     // A provider that serves another model under the requested id says so only in this field.
     if (answeredBy !== id && !isSnapshotOf(answeredBy, id)) {
-      return { ok: false, status: res.status, answeredBy, latencyMs, error: `answered by ${answeredBy}, not the requested ${id}` };
+      return { ok: false, status: res.status, answeredBy, latencyMs, error: `answered by ${scrub(answeredBy).slice(0, 80)}, not the requested ${id}` };
     }
     return { ok: true, status: res.status, answeredBy, latencyMs };
   } catch (e) {
@@ -167,7 +172,7 @@ export function probeGeminiModel(id: string, opts: ProbeOpts): Promise<ProbeResu
     { contents: [{ parts: [{ text: "Reply with OK" }] }], generationConfig: { maxOutputTokens: 256 } },
     opts.key,
     (d) => d?.modelVersion,
-    (d) => Array.isArray(d?.candidates) && d.candidates.length > 0,
+    (d) => (d?.candidates?.[0]?.content?.parts ?? []).some((p: any) => hasText(p?.text)),
     opts,
   );
 }
@@ -181,7 +186,7 @@ export function probeGrokModel(id: string, opts: ProbeOpts): Promise<ProbeResult
     { model: id, messages: [{ role: "user", content: "Reply with OK" }], max_tokens: 256, reasoning: { effort: "low" }, stream: false },
     opts.key,
     (d) => d?.model,
-    (d) => Array.isArray(d?.choices) && d.choices.length > 0,
+    (d) => hasText(d?.choices?.[0]?.message?.content),
     opts,
   );
 }
@@ -195,7 +200,7 @@ export function probeJevModel(id: string, opts: ProbeOpts): Promise<ProbeResult>
     { model: id, state: "The sky is blue.", questions: { ok: { type: "noul", instructions: "Does the state mention a colour?" } } },
     opts.key,
     (d) => d?.model,
-    (d) => !!d?.answers && typeof d.answers === "object",
+    (d) => typeof d?.answers?.ok?.noul === "number",
     opts,
   );
 }
@@ -224,9 +229,13 @@ export async function qualifyAutoRoles(
   const config = opts.config ?? loadUserConfig().config;
   const files: AutoFiles = { cacheFile: opts.cacheFile, stateFile: opts.stateFile, nativeFile: opts.nativeFile, now: opts.now };
   // The direct providers' own model lists are where their successors are discovered.
-  const wantsNative = ROLES.some((r) => config.auto?.[r.id] === true && (r.provider === "openai" || r.provider === "gemini" || r.provider === "grok"));
-  if (wantsNative && env.TACHI_MODEL_UPDATES?.trim().toLowerCase() !== "off") {
-    await refreshNativeCatalogIfStale({ file: nativeFileOf(opts), fetchImpl: opts.fetchImpl, env, now: opts.now });
+  // Only for the providers whose opted-in role auto could actually follow right now.
+  const providers = [...new Set(ROLES
+    .filter((r) => (r.provider === "openai" || r.provider === "gemini" || r.provider === "grok") && config.auto?.[r.id] === true)
+    .filter((r) => { const d = decideAuto(r, env, config, files); return d.state === "active" || (d.state === "pin" && /model list cached yet|is the newest listed|probe/.test(d.reason ?? "")); })
+    .map((r) => r.provider as NativeProvider))];
+  if (providers.length && env.TACHI_MODEL_UPDATES?.trim().toLowerCase() !== "off") {
+    await refreshNativeCatalogIfStale({ file: nativeFileOf(opts), fetchImpl: opts.fetchImpl, env, now: opts.now, providers });
   }
   const out: QualifyLine[] = [];
   const key = opts.key ?? getOpenRouterApiKey();
@@ -234,11 +243,6 @@ export async function qualifyAutoRoles(
   for (const role of ROLES) {
     let d = decideAuto(role, env, config, files);
     if (d.state === "off") continue;
-    const explicit = resolveRole(role.id, env, { ...config, auto: {} });
-    if (explicit.source !== "default") {
-      out.push({ roleId: role.id, text: `${role.id}: runs ${explicit.value} — set by ${explicit.source === "env" ? "an environment variable" : "roles.* in the config file"}, which wins over auto` });
-      continue;
-    }
     if (d.state === "pin" && d.needsProbe && d.candidate && !isProviderLocked(env)) {
       const cand = d.candidate;
       let r: ProbeResult;

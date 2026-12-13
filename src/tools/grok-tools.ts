@@ -3,6 +3,7 @@
  * Provides Grok 4 reasoning and code analysis capabilities
  */
 
+import { isProviderFailure } from "../utils/provider-failure.js";
 import { withAutoCandidate } from "../models/auto-call.js";
 import { z } from "zod";
 import { reasoningTimeoutMs } from '../config/timeout-config.js';
@@ -195,7 +196,7 @@ async function callGrokImpl(
         console.error(`Grok 4 used ${data.usage.completion_tokens_details.reasoning_tokens} reasoning tokens with no output. Retrying with ${GrokModel.GROK_4_3}...`);
         // Messages already validated - use same context for retry
         const retry = await callGrok(validatedMessages, GrokModel.GROK_4_3, temperature, maxTokens, false, validationContext);
-        return model === GrokModel.GROK_4_3 || retry.startsWith('[') ? retry : degradedBanner(model, GrokModel.GROK_4_3, 'no visible output') + retry;
+        return model === GrokModel.GROK_4_3 || isProviderFailure(retry) || /^\[Grok \S+ performed deep reasoning/.test(retry) ? retry : degradedBanner(model, GrokModel.GROK_4_3, 'no visible output') + retry;
       }
       return `[Grok ${model} performed deep reasoning with ${data.usage.completion_tokens_details.reasoning_tokens} tokens]`;
     }

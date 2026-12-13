@@ -129,8 +129,8 @@ test("a model id the user set by hand is never replaced, even when it equals a p
   process.env.TACHI_JURY_OPENAI_MODEL = PINS.openaiFlagship;
   const { explicitlyChosen } = await import("../../src/models/auto-call.js");
   const { loadUserConfig } = await import("../../src/config/user-config.js");
-  expect(explicitlyChosen(PINS.openaiFlagship, process.env, loadUserConfig().config)).toBe(true);
-  expect(explicitlyChosen(GROK, process.env, loadUserConfig().config)).toBe(false);
+  expect(explicitlyChosen(PINS.openaiFlagship, process.env, loadUserConfig().config)).toBe("model.jury_openai");
+  expect(explicitlyChosen(GROK, process.env, loadUserConfig().config)).toBeNull();
 });
 
 test("the candidate attempt runs with model swaps off; an empty-output marker counts as a failure", async () => {
@@ -160,4 +160,10 @@ test("gateway mode keeps direct roles on the pin", () => {
   process.env.USE_OPENROUTER_GATEWAY = "true";
   process.env.OPENROUTER_API_KEY = "sk-or-test";
   expect(autoCandidateForPin(GROK, "grok")).toBeNull();
+});
+
+test("both the successor and the pin return an empty-output marker: a failure, not a bannered answer", async () => {
+  recordProbe(NEXT, true, "HTTP 200");
+  const out = await withAutoCandidate(GROK, "grok", async (m) => `[Grok ${m} performed deep reasoning with 900 tokens]`);
+  expect(out).toMatch(/^\[grok error: .*failed too/);
 });

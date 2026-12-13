@@ -4,7 +4,6 @@
  * Uses centralized model constants from model-constants.ts
  */
 
-import { explicitlyChosen } from "../models/auto-call.js";
 import { z } from "zod";
 import { reasoningTimeoutMs } from '../config/timeout-config.js';
 import { defineModelTool } from "./factory/define-model-tool.js";
@@ -252,9 +251,7 @@ export function openAIAutoCandidate(model: string, env: NodeJS.ProcessEnv = proc
   try {
     const role = roleForPinnedModel(model);
     if (!role || role.provider !== "openai") return null;
-    const config = loadUserConfig().config;
-    if (explicitlyChosen(model, env, config)) return null;
-    const d = decideAuto(role, env, config);
+    const d = decideAuto(role, env, loadUserConfig().config);
     if (d.state !== "active" || d.candidate === model) return null;
     announceAutoOnce(role.id, d.candidate, model);
     return d.candidate;
@@ -264,7 +261,9 @@ export function openAIAutoCandidate(model: string, env: NodeJS.ProcessEnv = proc
 }
 
 export function callOpenAI(...args: Parameters<typeof callOpenAIImpl>): Promise<string> {
-  return traceSpan('model', `openai:${args[1] ?? OPENAI_MODELS.INSTANT}`, lastMessageText(args[0]), () => callOpenAIImpl(...args));
+  const requested = args[1] ?? OPENAI_MODELS.INSTANT;
+  // The span names the model asked first: the auto successor when one is active, else the request.
+  return traceSpan('model', `openai:${openAIAutoCandidate(requested) ?? requested}`, lastMessageText(args[0]), () => callOpenAIImpl(...args));
 }
 
 async function callOpenAIImpl(

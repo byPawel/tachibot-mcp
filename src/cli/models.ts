@@ -21,7 +21,7 @@ import {
 import { getOpenRouterApiKey, isProviderLocked } from "../utils/api-keys.js";
 import path from "node:path";
 import { prepareCliEnv } from "./cli-env.js";
-import { isRequestedModel, probeOpenRouterModel, qualifyAutoRoles } from "../models/auto-probe.js";
+import { probeJevModel, probeOpenRouterModel, qualifyAutoRoles } from "../models/auto-probe.js";
 import { recordProbe } from "../models/auto-state.js";
 
 export interface ModelsIO {
@@ -156,28 +156,11 @@ async function runProbe(id: string, out: (s: string) => void, io?: Partial<Model
   }
 
   // Jev speaks the System One endpoint, not chat completions.
-  const headers = { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
-  const started = Date.now();
-  const { buildJevRequest, JEV_API_URL } = await import("../tools/jev-tool.js");
-  const built = buildJevRequest({
-    state: "The customer asks for a refund.",
-    questions: { refund: { type: "noul", instructions: "Is a refund requested?" } },
-    model: id,
-  });
-  if ("error" in built) { out(built.error); return 1; }
-  try {
-    const res = await doFetch(JEV_API_URL, { method: "POST", headers, body: JSON.stringify(built.body), signal: AbortSignal.timeout(60_000) });
-    const latency = Date.now() - started;
-    const data: any = await res.json().catch(() => null);
-    const cost = data?.usage?.cost;
-    out(`probe ${id}: HTTP ${res.status}  answered by: ${data?.model ?? "n/a"}  latency: ${latency} ms  cost: ${cost ?? "n/a"}`);
-    if (res.ok && typeof data?.model === "string" && !isRequestedModel(data.model, id, row?.canonicalSlug)) {
-      out(`  answered by ${data.model} — NOT the requested ${id}`);
-    }
-    if (!res.ok) out(`  error: ${String(data?.error?.message ?? "request failed").slice(0, 300)}`);
-    return res.ok ? 0 : 1;
-  } catch (e) {
-    out(`probe ${id} failed: ${(e instanceof Error ? e.message : String(e)).split(key).join("[key]")}`);
-    return 1;
-  }
+  const r = await probeJevModel(id, { key, fetchImpl: doFetch });
+  out(r.status === undefined
+    ? `probe ${id} failed: ${r.error}`
+    : `probe ${id}: HTTP ${r.status}  answered by: ${r.answeredBy ?? "n/a"}  latency: ${r.latencyMs} ms`);
+  if (r.status !== undefined && !r.ok) out(`  error: ${r.error}`);
+  recordProbe(id, r.ok, r.ok ? `HTTP ${r.status}, ${r.latencyMs} ms` : `${r.status ? `HTTP ${r.status}: ` : ""}${r.error ?? "failed"}`, { stateFile: stateFileOf(io) });
+  return r.ok ? 0 : 1;
 }

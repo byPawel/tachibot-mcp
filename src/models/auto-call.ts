@@ -3,12 +3,13 @@
  * the pinned model next. callOpenRouter and callOpenAI have their own loops and do not use this.
  */
 
-import { ROLES, resolveRole, roleForPinnedModel, type RoleProvider } from "../config/roles.js";
-import { loadUserConfig, type UserConfig } from "../config/user-config.js";
+import { roleForPinnedModel, type RoleProvider } from "../config/roles.js";
+import { loadUserConfig } from "../config/user-config.js";
 import { describeFailure, degradedBanner, isBillingFailure, modelFallbackEnabled, withoutModelSwaps } from "../utils/fallback-policy.js";
 import { isGatewayEnabled } from "../utils/openrouter-gateway.js";
 import { isProviderFailure } from "../utils/provider-failure.js";
 import { announceAutoOnce, decideAuto, recordAutoFailure, recordAutoSuccess } from "./auto-state.js";
+export { explicitlyChosen } from "./auto-state.js";
 
 /**
  * The probed successor of `model` when `model` is the pinned id of a `provider` role with auto
@@ -19,29 +20,13 @@ export function autoCandidateForPin(model: string, provider: RoleProvider, env: 
     if (provider !== "openrouter" && isGatewayEnabled()) return null;
     const role = roleForPinnedModel(model);
     if (!role || role.provider !== provider) return null;
-    const config = loadUserConfig().config;
-    if (explicitlyChosen(model, env, config)) return null;
-    const d = decideAuto(role, env, config);
+    const d = decideAuto(role, env, loadUserConfig().config);
     if (d.state !== "active" || d.candidate === model) return null;
     announceAutoOnce(role.id, d.candidate, model);
     return d.candidate;
   } catch {
     return null;
   }
-}
-
-/**
- * True when some role has `model` as a value the user set (env or config file). A call site sees
- * only the model id, so an id the user chose by hand is never replaced by auto: neither for the
- * role that set it, nor because it happens to be another role's pin.
- */
-export function explicitlyChosen(model: string, env: NodeJS.ProcessEnv, config: UserConfig): boolean {
-  const noAuto = { ...config, auto: {} };
-  return ROLES.some((r) => {
-    if (r.kind !== "model") return false;
-    const res = resolveRole(r.id, env, noAuto);
-    return res.source !== "default" && res.value === model;
-  });
 }
 
 /** Answers that are not provider failures by shape but carry no content. */
@@ -79,7 +64,7 @@ export async function withAutoCandidate(
   }
   console.error(`[tachibot] auto: ${candidate} failed (${reason}), falling back to pinned ${model}`);
   const pinned = await call(model);
-  if (isProviderFailure(pinned)) {
+  if (isProviderFailure(pinned) || EMPTY_ANSWER.test(pinned)) {
     return `[${provider} error: ${candidate} failed (${firstLine(first)}); pinned ${model} failed too (${firstLine(pinned)})]`;
   }
   if (opts.banner === false) return pinned;

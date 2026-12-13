@@ -16,7 +16,8 @@ import { getCacheDir } from "../utils/paths.js";
 import { isAzureOpenAIRequested, isAzureOpenAISelected, isProviderLocked } from "../utils/api-keys.js";
 import { findCandidates, type CatalogModel, type RoleCandidate } from "./catalog.js";
 import { getCatalogCachePath, readCatalogCache } from "./catalog-cache.js";
-import { AUTO_LIMITS, autoCapableError, autoPriceCap, checkEligible } from "./auto-eligibility.js";
+import { AUTO_LIMITS, autoCapableError, autoPriceCap, autoRoute, checkEligible } from "./auto-eligibility.js";
+import { ROLES, resolveRole } from "../config/roles.js";
 import { getNativeCatalogPath, nativeCandidateForRole, readNativeCatalog } from "./native-catalog.js";
 
 export interface ProbeRecord { ok: boolean; at: string; detail: string }
@@ -111,6 +112,11 @@ export function readAutoState(file: string = getAutoStatePath()): AutoState {
   return value;
 }
 
+/** Key-shaped text never reaches the state file, whatever a provider echoed back. */
+export function scrubKeys(text: string): string {
+  return text.replace(/\b(Bearer\s+)?(sk-[A-Za-z0-9_-]{8,}|xai-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{16,}|pplx-[A-Za-z0-9_-]{8,})/g, "[key]");
+}
+
 const LOCK_STALE_MS = 5_000;
 
 /** A lock file held for the read-change-write, so two processes do not lose each other's update. */
@@ -128,11 +134,13 @@ function withStateLock(file: string, fn: () => void): void {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
     }
   }
-  // Not acquired after ~400 ms: write anyway. The state is advisory; blocking a model call is worse.
+  // Not acquired after ~400 ms: skip this update. The state is advisory, and writing without the
+  // lock could overwrite another process's hold or probe.
+  if (!have) return;
   try {
     fn();
   } finally {
-    if (have) fs.rmSync(lock, { force: true });
+    fs.rmSync(lock, { force: true });
   }
 }
 
@@ -164,7 +172,7 @@ function updateAutoState(file: string, change: (s: AutoState) => void): void {
 export function recordProbe(modelId: string, ok: boolean, detail: string, files: AutoFiles = {}): void {
   const now = nowOf(files);
   updateAutoState(stateOf(files), (s) => {
-    s.probes[modelId] = { ok, at: now.toISOString(), detail: detail.slice(0, 200) };
+    s.probes[modelId] = { ok, at: now.toISOString(), detail: scrubKeys(detail).slice(0, 200) };
     const f = s.failures[modelId];
     if (ok && f?.heldUntil && Date.parse(f.heldUntil) <= now.getTime()) delete s.failures[modelId];
   });
@@ -183,7 +191,7 @@ export function recordAutoFailure(modelId: string, reason: string, files: AutoFi
     s.failures[modelId] = {
       count,
       lastAt: now.toISOString(),
-      reason: reason.slice(0, 200),
+      reason: scrubKeys(reason).slice(0, 200),
       ...(held ? { heldUntil: new Date(now.getTime() + AUTO_LIMITS.holdHours * HOUR).toISOString() } : {}),
     };
   });
@@ -255,9 +263,25 @@ export function candidateForRole(
   if (found.kind === "unknown") return { unknown: found.reason };
   if (found.kind === "none") return { candidate: null, ageHours: found.ageHours };
   // OpenRouter's listing contributed too (Gemini: the tier alias; OpenAI and Gemini: the prices
-  // and parameters), so its age counts as well. xAI's list is self-contained.
-  const usedListing = role.provider !== "grok" && !!cache;
+  // and parameters; xAI only when its own list lacked a field), so its age counts as well.
+  const usedListing = !!cache && (role.provider === "gemini" || found.usedListing);
   return { candidate: found.candidate, ageHours: usedListing ? Math.max(found.ageHours, listingAge) : found.ageHours };
+}
+
+/**
+ * The role, if any, through which the user set `model` by hand (env or config file). A call
+ * site sees only a model id, so a hand-set id is never replaced by auto: neither for the role
+ * that set it, nor because it happens to be another role's pin. Imports from roles.ts are used
+ * at call time only (roles.ts imports this module).
+ */
+export function explicitlyChosen(model: string, env: NodeJS.ProcessEnv, config: UserConfig): string | null {
+  const noAuto = { ...config, auto: {} };
+  for (const r of ROLES) {
+    if (r.kind !== "model") continue;
+    const res = resolveRole(r.id, env, noAuto);
+    if (res.source !== "default" && res.value === model) return r.id;
+  }
+  return null;
 }
 
 /**
@@ -274,6 +298,13 @@ export function decideAuto(
   try {
     const incapable = autoCapableError(role, role.id);
     if (incapable) return { state: "pin", reason: incapable };
+    const own = resolveRole(role.id, env, { ...config, auto: {} });
+    if (own.source !== "default") {
+      return { state: "pin", reason: `${own.value} is set by ${own.source === "env" ? "an environment variable" : "roles.* in the config file"}, which wins over auto` };
+    }
+    // Call-site roles are matched by model id: the same id set by hand for another role stays put.
+    const via = autoRoute(role) === "call-site" ? explicitlyChosen(role.pinned, env, config) : null;
+    if (via) return { state: "pin", reason: `${role.pinned} is also the value set by hand for ${via}, and a hand-set model is never replaced` };
     if (env.TACHI_MODEL_UPDATES?.trim().toLowerCase() === "off") return { state: "pin", reason: "TACHI_MODEL_UPDATES=off" };
     if (isProviderLocked(env)) return { state: "pin", reason: "provider lock" };
     // Same test as utils/openrouter-gateway.ts isGatewayEnabled (not imported: it loads dotenv).
