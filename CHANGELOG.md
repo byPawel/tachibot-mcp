@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **`/council` no longer uses Jev.** The two Jev gates gave a number with no reasoning. The resolution now comes from two reasoning judges that explain themselves: the Gemini judge leads and the OpenAI flagship gives an independent second opinion; a disagreement caps confidence at Medium and is shown as a dissent. `jev_decide` stays available as a tool and in workflows.
+
 ### Added
 - **Opt-in auto: a role can follow its newer model without a release.** `tachibot config set auto.all on` (or `auto.<role-id> on`) lets every model role move to its successor once it passes the checks (parameters, context, output, not expiring) and one probe request: the OpenRouter roles, Jev, the two OpenAI roles, Gemini Pro and Grok. `tachibot models --qualify` probes now and shows what each role runs, with the price change. The pinned model stays the fallback: a failing successor is answered by the pin with a `[degraded: ...]` line, and 2 failures in a row hold the successor for 24 hours. Off by default. See [Following newer models automatically](docs/CONFIGURATION.md#following-newer-models-automatically-opt-in).
 - **Each provider is asked for its own models.** OpenAI, Google and xAI model lists are read from their own APIs with their own keys (cached 24 h in `provider-models.json`); xAI's prices come from xAI. OpenAI and Google publish no prices through their APIs, so those are read from OpenRouter's listing of the same model.
