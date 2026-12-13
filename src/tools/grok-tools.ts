@@ -3,6 +3,7 @@
  * Provides Grok 4 reasoning and code analysis capabilities
  */
 
+import { withAutoCandidate } from "../models/auto-call.js";
 import { z } from "zod";
 import { reasoningTimeoutMs } from '../config/timeout-config.js';
 import { config } from "dotenv";
@@ -84,7 +85,10 @@ export enum GrokModel {
  */
 /** Traced entry point — one span per call in the trace view (pass-through when TACHIBOT_TRACE_UI is off). */
 export function callGrok(...args: Parameters<typeof callGrokImpl>): Promise<string> {
-  return traceSpan('model', `grok:${args[1] ?? GrokModel.GROK_4_7}`, lastMessageText(args[0]), () => callGrokImpl(...args));
+  const [messages, requested, ...rest] = args;
+  // Opt-in auto: a probed successor of the pinned flagship goes first, the pin next.
+  return withAutoCandidate(requested ?? GrokModel.GROK_4_7, "grok", (model) =>
+    traceSpan('model', `grok:${model}`, lastMessageText(messages), () => callGrokImpl(messages, model as GrokModel, ...rest)));
 }
 
 async function callGrokImpl(
@@ -186,10 +190,12 @@ async function callGrokImpl(
       // cost table from mispricing it (grok-3 was listed at ~5.4x under grok-4.3's rate).
       // Caveat worth revisiting: grok-4.3 is itself a reasoning model, so this retry is a
       // weaker guarantee of visible output than a true non-reasoning model would be.
-      if (isGrok4Plus && forceVisibleOutput) {
+      // A retry on another model is a model swap: it obeys the fallback policy and is bannered.
+      if (isGrok4Plus && forceVisibleOutput && (model === GrokModel.GROK_4_3 || modelFallbackEnabled())) {
         console.error(`Grok 4 used ${data.usage.completion_tokens_details.reasoning_tokens} reasoning tokens with no output. Retrying with ${GrokModel.GROK_4_3}...`);
         // Messages already validated - use same context for retry
-        return callGrok(validatedMessages, GrokModel.GROK_4_3, temperature, maxTokens, false, validationContext);
+        const retry = await callGrok(validatedMessages, GrokModel.GROK_4_3, temperature, maxTokens, false, validationContext);
+        return model === GrokModel.GROK_4_3 || retry.startsWith('[') ? retry : degradedBanner(model, GrokModel.GROK_4_3, 'no visible output') + retry;
       }
       return `[Grok ${model} performed deep reasoning with ${data.usage.completion_tokens_details.reasoning_tokens} tokens]`;
     }

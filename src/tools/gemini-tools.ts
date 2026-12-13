@@ -4,6 +4,7 @@
  * No need for separate gemini-mcp server
  */
 
+import { withAutoCandidate } from "../models/auto-call.js";
 import { z } from "zod";
 import { isProviderLocked } from "../utils/api-keys.js";
 import { config } from "dotenv";
@@ -100,7 +101,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  */
 /** Traced entry point — one span per call in the trace view (pass-through when TACHIBOT_TRACE_UI is off). */
 export function callGemini(...args: Parameters<typeof callGeminiImpl>): Promise<string> {
-  return traceSpan('model', `gemini:${args[1] ?? GEMINI_MODELS.GEMINI_3_PRO}`, args[0], () => callGeminiImpl(...args));
+  const [prompt, requested, ...rest] = args;
+  // Opt-in auto: a probed successor of the pinned Pro model goes first, the pin next.
+  return withAutoCandidate(requested ?? GEMINI_MODELS.GEMINI_3_PRO, "gemini", (model) =>
+    traceSpan('model', `gemini:${model}`, prompt, () => callGeminiImpl(prompt, model, ...rest)));
 }
 
 async function callGeminiImpl(

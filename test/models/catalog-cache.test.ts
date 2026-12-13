@@ -106,7 +106,7 @@ describe("exit codes", () => {
 
 test("probe sends the key only in the Authorization header and never prints it", async () => {
   process.env.OPENROUTER_API_KEY = "sk-or-secret-123";
-  const f = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ model: "z-ai/glm-5.4", usage: { cost: 0.0001 } }) })) as any;
+  const f = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "OK" } }], model: "z-ai/glm-5.4", usage: { cost: 0.0001 } }) })) as any;
   const lines: string[] = [];
   const code = await runModelsCli(["--probe", "z-ai/glm-5.4"], { out: (s) => lines.push(s), noEnvLoad: true, file, fetchImpl: f });
   expect(code).toBe(0);
@@ -129,7 +129,7 @@ test("a failed rename leaves no temp file and the cache intact", async () => {
 
 test("probe flags an answer from a different model than requested", async () => {
   process.env.OPENROUTER_API_KEY = "sk-or-secret-123";
-  const f = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ model: "z-ai/glm-5.3" }) })) as any;
+  const f = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "OK" } }], model: "z-ai/glm-5.3" }) })) as any;
   const lines: string[] = [];
   await runModelsCli(["--probe", "z-ai/glm-5.4"], { out: (s) => lines.push(s), noEnvLoad: true, file, fetchImpl: f });
   expect(lines.join("\n")).toContain("answered by z-ai/glm-5.3 — NOT the requested z-ai/glm-5.4");
@@ -138,14 +138,14 @@ test("probe flags an answer from a different model than requested", async () => 
 test("probe accepts dated canonical ids of the requested model", async () => {
   process.env.OPENROUTER_API_KEY = "sk-or-secret-123";
   for (const [id, answered] of [["z-ai/glm-5.3", "z-ai/glm-5.3-20260816"], ["typesafe/jev-1.13", "typesafe/jev-1.13-20260917"]]) {
-    const f = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ model: answered }) })) as any;
+    const f = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "OK" } }], model: answered }) })) as any;
     const lines: string[] = [];
     await runModelsCli(["--probe", id], { out: (s) => lines.push(s), noEnvLoad: true, file, fetchImpl: f });
     expect(lines.join("\n")).not.toContain("NOT the requested");
   }
   // canonical slug from the cache row
   await refreshCatalog({ file, fetchImpl: okFetch(bigListing(60, [row("a/b", { canonical_slug: "a/b-special" })])) });
-  const f = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ model: "a/b-special" }) })) as any;
+  const f = jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "OK" } }], model: "a/b-special" }) })) as any;
   const lines: string[] = [];
   await runModelsCli(["--probe", "a/b"], { out: (s) => lines.push(s), noEnvLoad: true, file, fetchImpl: f });
   expect(lines.join("\n")).not.toContain("NOT the requested");

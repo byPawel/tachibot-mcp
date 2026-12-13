@@ -1,7 +1,9 @@
 /**
  * Role registry and resolver.
  *
- * Precedence for every role: env var > config file > pinned default.
+ * Precedence for every role: env var > config file > opt-in auto > pinned default.
+ * Auto (config `auto.<id>: true`) follows the listed successor of an OpenRouter model role once
+ * it passed the checks in models/auto-eligibility.ts and a probe; see models/auto-state.ts.
  * Resolution never throws: a bad value falls through to the next source with a warning.
  *
  * Import rule: this module must NOT import model-constants.ts or openrouter-tools.ts (both
@@ -12,6 +14,8 @@ import { loadUserConfig, type UserConfig } from "./user-config.js";
 import { PINS } from "./model-pins.js";
 import { isKeyShaped } from "./key-shape.js";
 import { isLoopbackUrl } from "../utils/provider-lock.js";
+import { decideAuto, type AutoFiles } from "../models/auto-state.js";
+import { autoRoute } from "../models/auto-eligibility.js";
 
 /** local-tools.ts default (Ollama) when LOCAL_LLM_BASE_URL is unset. */
 const DEFAULT_LOCAL_LLM_URL = "http://localhost:11434/v1";
@@ -45,6 +49,8 @@ export interface RoleDef {
   family?: RegExp;
   /** Prefix OpenRouter's listing puts before a direct-provider id. */
   listingPrefix?: string;
+  /** Ids of this role's tier in the provider's OWN model list (direct providers; auto discovery). */
+  nativeFamily?: RegExp;
   /** No env name, cannot be set; always resolves to its pin. */
   watchOnly?: boolean;
 }
@@ -78,15 +84,15 @@ export const ROLES: readonly RoleDef[] = [
   { id: "model.jury_openai", kind: "model", label: "Jury OpenAI model", env: ["TACHI_JURY_OPENAI_MODEL"],
     pinned: PINS.juryOpenai, provider: "openai",
     usedBy: ["jury", "openai_search", "openai_explain", "planner_maker", "diff_review", "plan_critique"],
-    alias: "~openai/gpt-sol-latest", listingPrefix: "openai/" },
+    alias: "~openai/gpt-sol-latest", listingPrefix: "openai/", nativeFamily: /^gpt-\d+(\.\d+)?-sol$/ },
   { id: "model.openai_flagship", kind: "model", label: "OpenAI flagship", env: [], watchOnly: true,
     pinned: PINS.openaiFlagship, provider: "openai",
     usedBy: ["openai_reason", "openai_brainstorm", "openai_code_review", "diff_review", "plan_critique", "spec_writer", "tachi"],
-    alias: "~openai/gpt-astra-latest", listingPrefix: "openai/" },
+    alias: "~openai/gpt-astra-latest", listingPrefix: "openai/", nativeFamily: /^gpt-\d+(\.\d+)?-astra$/ },
   { id: "model.grok", kind: "model", label: "Grok flagship", env: [], watchOnly: true,
     pinned: PINS.grok, provider: "grok",
     usedBy: ["grok_reason", "grok_code", "grok_debug", "grok_architect", "grok_brainstorm", "grok_search"],
-    alias: "~x-ai/grok-latest", listingPrefix: "x-ai/" },
+    alias: "~x-ai/grok-latest", listingPrefix: "x-ai/", nativeFamily: /^grok-\d+\.\d+$/ },
   { id: "model.jev", kind: "model", label: "Jev model", env: ["TACHI_MODEL_JEV"], pinned: PINS.jev,
     provider: "openrouter", usedBy: ["jev_decide"], alias: "~typesafe/jev-latest" },
   { id: "model.kimi", kind: "model", label: "Kimi model", env: ["TACHI_MODEL_KIMI"], pinned: PINS.kimi,
@@ -162,6 +168,7 @@ export function resolveRole(
   id: string,
   env: NodeJS.ProcessEnv = process.env,
   config?: UserConfig,
+  autoFiles?: AutoFiles,
 ): ResolvedRole {
   const warnings: string[] = [];
   const role = findRole(id);
@@ -191,6 +198,14 @@ export function resolveRole(
     const err = validateRoleValue(id, fromConfig);
     if (err === null) return { id, value: normalize(role, fromConfig), source: "config", warnings };
     warnings.push(`config roles.${id}: ${err}; ignored`);
+  }
+
+  // Only the roles that go out through callOpenRouter get their auto candidate here. OpenAI,
+  // Gemini, Grok and Jev keep resolving to the pin: their call sites try the candidate first
+  // and the pin next (models/auto-call.ts), so the pin's own fallbacks and API rules stay in force.
+  if (role.kind === "model" && autoRoute(role) === "resolve") {
+    const auto = decideAuto(role, env, cfg, autoFiles);
+    if (auto.state === "active") return { id, value: auto.candidate, source: "auto", warnings };
   }
 
   return { id, value: role.pinned, source: "default", warnings };

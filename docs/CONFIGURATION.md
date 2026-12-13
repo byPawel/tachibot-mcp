@@ -690,6 +690,54 @@ Notes:
 
 For the OpenRouter chat model roles (Kimi, DeepSeek, GLM, MiniMax, Qwen), a model id that fails to answer falls back once to the pinned model. The answer then starts with a `[degraded: ...]` line that names both models. Gemini Pro, the jury OpenAI model and Jev have no such fallback: they fail visibly. Billing failures (402, out of credits) never fall back. `TACHI_MODEL_FALLBACK=off` turns every model swap off.
 
+### Following newer models automatically (opt-in)
+
+By default every role runs its pinned model and `tachibot models` only reports a newer one. Auto lets a role move to its successor without a TachiBot release:
+
+```bash
+tachibot config set auto.all on            # every model role
+tachibot config set auto.model.glm on      # or one role
+tachibot models --qualify                  # probe the candidates now; shows what each role runs and the price change
+tachibot config set auto.price_cap 3       # optional: your own price limit (see below)
+tachibot config set auto.all off           # back to the pinned models
+```
+
+Auto covers every model role: Kimi, DeepSeek, GLM, MiniMax, Qwen Max, Qwen Coder, Jev, the two OpenAI roles, Gemini Pro and Grok.
+
+**Where the successor and its price come from.** Each provider is asked through its own API, with its own key:
+
+| Roles | Model list | Prices |
+|-------|-----------|--------|
+| OpenRouter roles and Jev | OpenRouter listing | OpenRouter listing |
+| Grok | xAI `/v1/models` | xAI `/v1/models` |
+| OpenAI | OpenAI `/v1/models` | OpenRouter's row for the same model (OpenAI's API publishes no prices) |
+| Gemini Pro | Google `/v1beta/models`, tier taken from OpenRouter's `~google/gemini-pro-latest` | OpenRouter's row (Google's API publishes no prices) |
+
+The provider lists are cached for 24 hours in `provider-models.json` in the cache directory.
+
+**Price is your decision.** There is no built-in price limit. `tachibot models --qualify` prints the price change of every followed model (`price $0.3/$1.2 → $0.8/$3.1 per million tokens (input 2.7x, output 2.6x)`). To refuse dearer successors, set a limit as a multiple of the pinned price: `tachibot config set auto.price_cap 1.5` (stored as `autoPriceCap` in the config file), or `TACHI_AUTO_PRICE_CAP=1.5`, which wins over the file. `off` removes it. With a limit set, a successor whose price is not known stays on the pin.
+
+A successor runs only when all of this holds; otherwise the pinned model runs and `doctor` (MODEL FRESHNESS) and `tachibot models --qualify` say why:
+
+- The model list it came from is at most 168 hours old.
+- It keeps `max_tokens`, `temperature` and reasoning control when the pinned model has them, and its context and maximum output are not smaller (a 10% shortfall is allowed: 1,000,000 against 1,048,576 is the same window). A limit a direct provider does not publish is not checked.
+- It is within your price limit, if you set one.
+- It is not listed as expiring or shut down.
+- One small probe request to that exact model, on the endpoint the role really uses, succeeded within the last 168 hours. The server makes it in the background at start; `tachibot models --qualify` makes it on demand.
+- For OpenAI and Grok: it is the same generation as the pin (`gpt-6.x`, `grok-4.x`), because the request rules are keyed on it. A new generation needs a release.
+- For OpenAI: the transport is api.openai.com (on Azure the pinned model is sent, because Azure addresses deployments by name).
+
+What happens at run time:
+
+- A value you set (`TACHI_MODEL_*`, `roles.*`) always wins over auto.
+- If the successor fails, the pinned model answers and the answer starts with a `[degraded: ...]` line (`jev_decide` returns the pin's JSON, whose `model` field names it). After 2 such failures in a row the successor is held for 24 hours and then needs a fresh successful probe.
+- A successor with no explicit effort is sent `reasoning_effort: "medium"` on OpenRouter.
+- The first use per role in a server process logs one line: `[tachibot] auto: model.glm → z-ai/glm-5.4 (pinned z-ai/glm-5.3)`.
+- Auto is off under the provider lock, with `TACHI_MODEL_UPDATES=off`, and for Gemini/Grok/OpenAI calls routed through the OpenRouter gateway.
+- A call that names the pinned id follows the successor, including an explicit `model` argument equal to the pin.
+
+Probe results and holds live in `model-auto.json` in the cache directory.
+
 ### Panel tools register by capability
 
 `jury`, `diff_review` and `plan_critique` appear in the tool list only when they can run. They need a judge and enough participants:

@@ -24,9 +24,10 @@ import {
 import { getActiveProfile, getProfileSource } from "../utils/tool-config.js";
 import { toolRouter } from "./tool-router.js";
 import { PROVIDER_GROUPS, PANEL_TOOLS } from "./provider-catalog.js";
-import { canRunPanel, ROLES } from "../config/roles.js";
+import { canRunPanel, resolveRole, ROLES } from "../config/roles.js";
 import { describeCandidate, findCandidates, findWarnings } from "../models/catalog.js";
 import { readCatalogCache } from "../models/catalog-cache.js";
+import { decideAuto } from "../models/auto-state.js";
 import { buildRoleRows } from "../config/role-view.js";
 import { getUserConfigPath, loadUserConfig } from "../config/user-config.js";
 import { promptWarnings } from "../prompts/variants.js";
@@ -86,6 +87,21 @@ function renderPanels(): string {
   }).join("\n");
 }
 
+/** Opt-in auto, one line per role that has it on: what runs, and why when it is the pin. */
+function renderAuto(): string[] {
+  const config = loadUserConfig().config;
+  const on = ROLES.filter((r) => config.auto[r.id] === true);
+  if (on.length === 0) return ["  Auto: off for every role (tachibot config set auto.all on lets the OpenRouter model roles follow their successor)."];
+  return on.map((r) => {
+    const d = decideAuto(r, process.env, config);
+    const explicit = resolveRole(r.id, process.env, { ...config, auto: {} });
+    if (explicit.source !== "default") return `  auto ${r.id}: ${explicit.value} is set by ${explicit.source}, which wins over auto`;
+    return d.state === "active"
+      ? `  auto ${r.id}: runs ${d.candidate} (pinned ${r.pinned})`
+      : `  auto ${r.id}: stays on ${r.pinned} — ${d.state === "pin" ? d.reason : "off"}`;
+  });
+}
+
 /** MODEL FRESHNESS: from the on-disk cache only; doctor never touches the network. */
 function renderModelFreshness(): string {
   if (isProviderLocked()) return "  Model listing refresh and `tachibot models` are disabled under the provider lock (no request made).";
@@ -97,6 +113,7 @@ function renderModelFreshness(): string {
   for (const c of candidates) lines.push(`  ${describeCandidate(c)}`);
   for (const w of warnings) lines.push(`  ${w.roleId}: ${w.detail}`);
   if (candidates.length === 0 && warnings.length === 0) lines.push("  Every pin is listed; no newer candidate.");
+  lines.push(...renderAuto());
   return lines.join("\n");
 }
 

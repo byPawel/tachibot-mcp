@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Opt-in auto: a role can follow its newer model without a release.** `tachibot config set auto.all on` (or `auto.<role-id> on`) lets every model role move to its successor once it passes the checks (parameters, context, output, not expiring) and one probe request: the OpenRouter roles, Jev, the two OpenAI roles, Gemini Pro and Grok. `tachibot models --qualify` probes now and shows what each role runs, with the price change. The pinned model stays the fallback: a failing successor is answered by the pin with a `[degraded: ...]` line, and 2 failures in a row hold the successor for 24 hours. Off by default. See [Following newer models automatically](docs/CONFIGURATION.md#following-newer-models-automatically-opt-in).
+- **Each provider is asked for its own models.** OpenAI, Google and xAI model lists are read from their own APIs with their own keys (cached 24 h in `provider-models.json`); xAI's prices come from xAI. OpenAI and Google publish no prices through their APIs, so those are read from OpenRouter's listing of the same model.
+- **No built-in price limit for auto.** What a newer model may cost is the user's setting: `tachibot config set auto.price_cap <multiple>` or `TACHI_AUTO_PRICE_CAP`; unset means no limit.
+- **The server probes auto candidates at start**, in the background after the listing refresh, only for roles with auto on. Off with `TACHI_MODEL_UPDATES=off`, `NO_UPDATE_CHECK=1` and under the provider lock.
+- **`tachibot models --probe` stores its result**, so a probe you ran by hand counts for auto.
+
 ### Removed
 - **StepFun.** `stepfun_reason`, the `stepfun` juror and the `model.stepfun` role (`TACHI_MODEL_STEPFUN`) are gone: the pinned `stepfun/step-5-preview` left OpenRouter (404 "no provider serves this model", checked 2026-12-13). 66 tools. A `stepfun` entry left in `TACHI_JURY_DEFAULT` or `roles.jury` is reported as an unknown juror and the default panel runs.
 

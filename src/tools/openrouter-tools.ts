@@ -20,6 +20,7 @@ import { modelFallbackEnabled, isBillingFailure, describeFailure, degradedBanner
 import { isProviderFailure } from "../utils/provider-failure.js";
 import { traceSpan, traceUsage, traceSwap, lastMessageText } from "../utils/trace-bus.js";
 import { resolveRole, roleForPinnedModel, type RoleSource } from "../config/roles.js";
+import { announceAutoOnce, recordAutoFailure, recordAutoSuccess } from "../models/auto-state.js";
 import type { UserConfig } from "../config/user-config.js";
 
 // Load .env in-module rather than relying on import order.
@@ -128,6 +129,8 @@ interface OpenRouterOptions {
   __retry?: boolean;
   /** Internal: the id chosen on the operation's first attempt, carried through every re-entry. */
   __effective?: string;
+  /** Internal: `__effective` is the candidate that opt-in auto chose (not a user override). */
+  __auto?: boolean;
 }
 
 /**
@@ -180,13 +183,26 @@ export function callOpenRouter(...args: Parameters<typeof callOpenRouterImpl>): 
   const opt = args[4];
   const isRetry = typeof opt === 'boolean' ? opt : !!opt?.__retry;
   let effective = typeof opt === 'object' ? opt.__effective : undefined;
+  let autoCandidate: string | undefined;
   if (!effective) {
     // Resolve once per operation; legacy fallback hops (__retry) send the model they were given.
-    effective = isRetry ? model : effectiveOpenRouterModel(model).id;
+    const resolved = isRetry ? undefined : effectiveOpenRouterModel(model);
+    effective = resolved?.id ?? model;
+    if (resolved?.source === "auto" && resolved.roleId && effective !== model) {
+      autoCandidate = effective;
+      announceAutoOnce(resolved.roleId, effective, model);
+    }
     const base = typeof opt === 'object' ? opt : (opt ? { __retry: true } : {});
-    args = [args[0], args[1], args[2], args[3], { ...base, __effective: effective }, args[5], args[6]];
+    args = [args[0], args[1], args[2], args[3], { ...base, __effective: effective, ...(autoCandidate ? { __auto: true } : {}) }, args[5], args[6]];
   }
-  return traceSpan('model', `openrouter:${effective}`, lastMessageText(args[0]), () => callOpenRouterImpl(...args));
+  const run = traceSpan('model', `openrouter:${effective}`, lastMessageText(args[0]), () => callOpenRouterImpl(...args));
+  if (!autoCandidate) return run;
+  // The candidate answered itself (no pin hop, no error): its failure count starts over.
+  const candidate = autoCandidate;
+  return run.then((result) => {
+    if (!isProviderFailure(result) && !result.startsWith("[degraded:")) recordAutoSuccess(candidate);
+    return result;
+  });
 }
 
 async function callOpenRouterImpl(
@@ -210,6 +226,7 @@ async function callOpenRouterImpl(
   // carried through every re-entry. `model` stays the pinned/requested id.
   const effective = options.__effective ?? (_isRetry ? model : effectiveOpenRouterModel(model).id);
   const overridden = effective !== model;
+  const viaAuto = overridden && !_isRetry && !!options.__auto;
   const carry: OpenRouterOptions = { ...options, __retry: _isRetry, __effective: effective };
 
   // One hop from an overridden id back to the pin. Forbidden when fallback is off, for
@@ -218,6 +235,9 @@ async function callOpenRouterImpl(
     if (!overridden || _isRetry || !shouldUseModelFallback(status, errorText)) return null;
     const reason = describeFailure(errorText, status);
     console.error(`[OpenRouter] ${effective} failed (${status ?? reason}), falling back to pinned ${model}`);
+    if (viaAuto && recordAutoFailure(effective, `${status ?? "error"}: ${reason}`)) {
+      console.error(`[tachibot] auto: ${effective} is held after repeated failures; ${model} runs until a fresh probe succeeds`);
+    }
     traceSwap(model, `${effective} failed (${status ?? reason}); sent pinned ${model}`, 2);
     const result = await callOpenRouter(messages, model, temperature, maxTokens,
       { ...options, __retry: true, __effective: model }, timeoutMs, _budgetRetry);
@@ -242,6 +262,9 @@ async function callOpenRouterImpl(
       ...(options.presence_penalty !== undefined && { presence_penalty: options.presence_penalty }),
       ...(options.frequency_penalty !== undefined && { frequency_penalty: options.frequency_penalty }),
       ...(options.reasoning_effort !== undefined && { reasoning_effort: options.reasoning_effort }),
+      // An auto candidate's default effort is unmeasured (Qwen3.8 Max defaulted to `high`):
+      // pin it; OpenRouter drops the field for models without reasoning.
+      ...(options.reasoning_effort === undefined && viaAuto && { reasoning_effort: "medium" }),
     };
 
     const response = await fetch(OPENROUTER_API_URL, {

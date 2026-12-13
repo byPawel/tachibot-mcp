@@ -30,6 +30,8 @@ import { PROMPT_BUILDERS } from "../prompts/builders.js";
 import { getAzureOpenAIConfig, isAzureOpenAISelected } from "../utils/api-keys.js";
 import { isGatewayEnabled } from "../utils/openrouter-gateway.js";
 import { prepareCliEnv } from "./cli-env.js";
+import { autoCapableError, autoPriceCap } from "../models/auto-eligibility.js";
+import { decideAuto, type AutoFiles } from "../models/auto-state.js";
 
 export interface ConfigIO {
   out: (s: string) => void;
@@ -37,6 +39,8 @@ export interface ConfigIO {
   env: NodeJS.ProcessEnv;
   /** The server .env that was loaded into `env` (null: none found). Only used for the screen's footer. */
   envFile?: string | null;
+  /** Tests: the listing cache and probe state auto reads (default: the cache directory). */
+  autoFiles?: AutoFiles;
 }
 
 export type { RoleRow } from "../config/role-view.js";
@@ -224,7 +228,14 @@ export function renderConfigScreen(view: ConfigView): string {
 // Commands
 // ---------------------------------------------------------------------------
 
-type KeyRef = { section: "roles"; id: string; def: RoleDef } | { section: "prompts"; id: PromptRole };
+type KeyRef =
+  | { section: "roles"; id: string; def: RoleDef }
+  | { section: "prompts"; id: PromptRole }
+  /** `auto.<role-id>`, or `auto.all` for every role auto can follow. */
+  | { section: "auto"; id: string; ids: string[] };
+
+/** The model roles opt-in auto can follow (OpenRouter chat model roles with a discovery rule). */
+export const AUTO_ROLE_IDS: readonly string[] = ROLES.filter((r) => autoCapableError(r, r.id) === null).map((r) => r.id);
 
 function parseKey(key: string): KeyRef | string {
   const dot = key.indexOf(".");
@@ -239,15 +250,21 @@ function parseKey(key: string): KeyRef | string {
       ? { section, id: id as PromptRole }
       : `unknown prompt role "${id}"; prompt roles: ${PROMPT_ROLES.join(", ")}`;
   }
-  return `unknown key "${key}"; keys are roles.<id> or prompts.<role>`;
+  if (section === "auto") {
+    if (id === "all") return { section, id, ids: [...AUTO_ROLE_IDS] };
+    const err = autoCapableError(ROLES.find((r) => r.id === id), id);
+    return err ? `${err}; auto is available for: ${AUTO_ROLE_IDS.join(", ")} (or auto.all)` : { section, id, ids: [id] };
+  }
+  return `unknown key "${key}"; keys are roles.<id>, prompts.<role>, auto.<role-id> or auto.price_cap`;
 }
 
 const USAGE = [
   "usage: tachibot config [command]",
   "  (no command)           interactive menu in a terminal, otherwise list",
   "  list [--json]          show every role, endpoint and prompt style",
-  "  get <key>              show one value (roles.<id> or prompts.<role>)",
+  "  get <key>              show one value (roles.<id>, prompts.<role> or auto.<role-id>)",
   "  set <key> <value>      validate, then write to the config file",
+  "  set auto.<role-id> on|off   let an OpenRouter model role follow its listed successor (auto.all for every such role)",
   "  reset [<key>]          remove one key, or all roles and prompts, from the file",
   "  azure                  show Azure deployment mappings (names only; endpoint and keys stay in the environment)",
   "  azure map <model-id> <deployment>   map a model id to an Azure deployment name",
@@ -257,6 +274,15 @@ const USAGE = [
 
 /** One line: the value, where it comes from, and what actually runs when that differs. */
 function describe(ref: KeyRef, io: ConfigIO, config: UserConfig): string {
+  if (ref.section === "auto") {
+    return ref.ids.map((id) => {
+      const def = ROLES.find((r) => r.id === id)!;
+      const d = decideAuto(def, io.env, config, io.autoFiles);
+      const now = d.state === "active" ? `runs ${d.candidate} (pinned ${def.pinned})`
+        : d.state === "pin" ? `stays on ${def.pinned} — ${d.reason}` : `runs ${resolveRole(id, io.env, config).value}`;
+      return `auto.${id} = ${config.auto[id] === true ? "on" : "off"}; ${now}`;
+    }).join("\n");
+  }
   if (ref.section === "prompts") {
     const r = resolvePromptVariant(ref.id, io.env, config);
     return `prompts.${ref.id} = ${r.variant.id}  [${r.source}]`;
@@ -270,6 +296,7 @@ function describe(ref: KeyRef, io: ConfigIO, config: UserConfig): string {
 
 /** Name of the env var that currently overrides the file for this key, if one is in effect. */
 function overridingEnv(ref: KeyRef, io: ConfigIO, config: UserConfig): string | null {
+  if (ref.section === "auto") return null;
   if (ref.section === "prompts") {
     return resolvePromptVariant(ref.id, io.env, config).source === "env" ? `TACHI_PROMPT_${ref.id.toUpperCase()}` : null;
   }
@@ -283,8 +310,18 @@ function cmdList(args: string[], io: ConfigIO): number {
   return 0;
 }
 
+const PRICE_CAP_KEY = "auto.price_cap";
+
+function describePriceCap(io: ConfigIO, config: UserConfig): string {
+  const file = config.autoPriceCap === undefined ? "none" : `${config.autoPriceCap}x`;
+  const env = io.env.TACHI_AUTO_PRICE_CAP?.trim();
+  const eff = autoPriceCap(io.env, config.autoPriceCap);
+  return `${PRICE_CAP_KEY} = ${file}` + (env ? `; TACHI_AUTO_PRICE_CAP=${quoteValue(env)} is set, so the limit in effect is ${Number.isFinite(eff) ? `${eff}x` : "none"}` : "");
+}
+
 function cmdGet(args: string[], io: ConfigIO): number {
   if (args.length !== 1) { io.out("usage: tachibot config get <key>"); return 1; }
+  if (args[0] === PRICE_CAP_KEY) { io.out(describePriceCap(io, loadUserConfig(io.file).config)); return 0; }
   const ref = parseKey(args[0]);
   if (typeof ref === "string") { io.out(`error: ${ref}`); return 1; }
   io.out(describe(ref, io, loadUserConfig(io.file).config));
@@ -293,12 +330,48 @@ function cmdGet(args: string[], io: ConfigIO): number {
 
 function cmdSet(args: string[], io: ConfigIO): number {
   if (args.length < 2) { io.out("usage: tachibot config set <key> <value>"); return 1; }
+  if (args[0] === PRICE_CAP_KEY) {
+    const v = args[1].trim().toLowerCase();
+    const n = v === "off" || v === "none" ? undefined : Number(v);
+    if (n !== undefined && !(Number.isFinite(n) && n >= 1)) {
+      io.out(`error: ${PRICE_CAP_KEY} takes a number of at least 1 (a multiple of the pinned price) or off (got ${quoteValue(args[1])})`);
+      return 1;
+    }
+    const next = updateUserConfig((c) => {
+      const { autoPriceCap: _old, ...rest } = c;
+      return n === undefined ? rest : { ...rest, autoPriceCap: n };
+    }, io.file);
+    io.out(`set ${describePriceCap(io, next)}`);
+    return 0;
+  }
   const ref = parseKey(args[0]);
   if (typeof ref === "string") { io.out(`error: ${ref}`); return 1; }
   const raw = args.slice(1).join(" ").trim();
   if (isKeyShaped(raw)) {
     io.out("error: that value looks like an API key; the config file never holds credentials (set keys in the environment or .env)");
     return 1;
+  }
+
+  if (ref.section === "auto") {
+    const FLAGS = new Map([["on", true], ["true", true], ["off", false], ["false", false]]);
+    const flag = FLAGS.get(raw.toLowerCase());
+    if (flag === undefined) { io.out(`error: auto.${ref.id} takes on or off (got ${quoteValue(raw)})`); return 1; }
+    const ids = ref.ids;
+    const next = updateUserConfig((c) => {
+      const auto = { ...c.auto };
+      for (const id of ids) {
+        if (flag) auto[id] = true;
+        else delete auto[id];
+      }
+      return { ...c, auto };
+    }, io.file);
+    io.out(`set ${describe(ref, io, next)}`);
+    if (flag) {
+      const explicit = ids.filter((id) => resolveRole(id, io.env, { ...next, auto: {} }).source !== "default");
+      if (explicit.length) io.out(`note: ${explicit.join(", ")} ${explicit.length === 1 ? "has" : "have"} a value set by env or roles.*, which wins over auto`);
+      io.out("A candidate runs only after a successful probe: the server makes it at its next start, or run now: tachibot models --qualify");
+    }
+    return 0;
   }
 
   // Validate everything before touching the file.
@@ -328,6 +401,12 @@ function cmdSet(args: string[], io: ConfigIO): number {
 
 function cmdReset(args: string[], io: ConfigIO): number {
   if (args.length > 1) { io.out("usage: tachibot config reset [<key>]"); return 1; }
+  if (args[0] === PRICE_CAP_KEY) {
+    if (!fs.existsSync(io.file) || loadUserConfig(io.file).config.autoPriceCap === undefined) { io.out("nothing to reset"); return 0; }
+    const next = updateUserConfig((c) => { const { autoPriceCap: _old, ...rest } = c; return rest; }, io.file);
+    io.out(`reset ${describePriceCap(io, next)}`);
+    return 0;
+  }
   let ref: KeyRef | null = null;
   if (args.length === 1) {
     const parsed = parseKey(args[0]);
@@ -335,6 +414,17 @@ function cmdReset(args: string[], io: ConfigIO): number {
     ref = parsed;
   }
   const current = fs.existsSync(io.file) ? loadUserConfig(io.file).config : null;
+  if (ref?.section === "auto") {
+    const ids = ref.ids;
+    if (!current || !ids.some((id) => id in current.auto)) { io.out("nothing to reset"); return 0; }
+    const next = updateUserConfig((c) => {
+      const auto = { ...c.auto };
+      for (const id of ids) delete auto[id];
+      return { ...c, auto };
+    }, io.file);
+    io.out(`reset ${describe(ref, io, next)}`);
+    return 0;
+  }
   const isSet = current && (ref ? ref.id in current[ref.section] : Object.keys(current.roles).length + Object.keys(current.prompts).length > 0);
   if (!isSet) {
     io.out("nothing to reset");
