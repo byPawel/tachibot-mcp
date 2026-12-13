@@ -21,6 +21,8 @@ export interface UserConfig {
   roles: Record<string, string>;
   prompts: Record<string, string>;
   auto: Record<string, boolean>;
+  /** Optional limit the user chose: an auto successor may cost at most this multiple of the pinned price. Absent = no limit. */
+  autoPriceCap?: number;
   /** Azure deployment NAMES only (model id -> deployment). Never an endpoint, key or transport switch. */
   azure?: { deployments?: Record<string, string> };
 }
@@ -121,12 +123,25 @@ function parseConfigText(text: string, file: string): ParseOutcome {
   const config = emptyConfig();
   for (const section of Object.keys(SECTION_SCHEMAS) as (keyof typeof SECTION_SCHEMAS)[]) {
     if (obj[section] === undefined) continue;
-    const parsed = SECTION_SCHEMAS[section].safeParse(obj[section]);
+    let value = obj[section];
+    if (section === "auto" && value !== null && typeof value === "object" && !Array.isArray(value)) {
+      const kept: Record<string, boolean> = {};
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        if (typeof v === "boolean") kept[k] = v;
+        else warnings.push(`config ${file}: auto.${k} must be true or false and was ignored`);
+      }
+      value = kept;
+    }
+    const parsed = SECTION_SCHEMAS[section].safeParse(value);
     if (parsed.success) {
       (config[section] as Record<string, unknown>) = parsed.data;
     } else {
       warnings.push(`config ${file}: section "${section}" is invalid and was ignored`);
     }
+  }
+  if (obj.autoPriceCap !== undefined) {
+    if (typeof obj.autoPriceCap === "number" && Number.isFinite(obj.autoPriceCap) && obj.autoPriceCap >= 1) config.autoPriceCap = obj.autoPriceCap;
+    else warnings.push(`config ${file}: "autoPriceCap" must be a number of at least 1 and was ignored`);
   }
   if (obj.azure !== undefined) {
     const azure = parseAzureSection(obj.azure, file, warnings);
@@ -271,6 +286,10 @@ export function updateUserConfig(mutate: (c: UserConfig) => UserConfig, file?: s
     if (JSON.stringify(next.azure) !== JSON.stringify(cur.azure)) {
       if (next.azure === undefined) delete out.azure;
       else out.azure = next.azure;
+    }
+    if (next.autoPriceCap !== cur.autoPriceCap) {
+      if (next.autoPriceCap === undefined) delete out.autoPriceCap;
+      else out.autoPriceCap = next.autoPriceCap;
     }
     if (typeof raw.version !== "number" || raw.version < 1) out.version = 1;
     fs.mkdirSync(path.dirname(target), { recursive: true });

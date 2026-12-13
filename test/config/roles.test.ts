@@ -77,7 +77,6 @@ describe("pins", () => {
     expect(PINS.deepseek).toBe(OpenRouterModel.DEEPSEEK_V4_PRO);
     expect(PINS.glm).toBe(OpenRouterModel.GLM_5_3);
     expect(PINS.minimax).toBe(OpenRouterModel.MINIMAX_M3);
-    expect(PINS.stepfun).toBe(OpenRouterModel.STEPFUN_5_PREVIEW);
     expect(PINS.qwenMax).toBe(OpenRouterModel.QWEN3_8_MAX);
     expect(PINS.qwenCoder).toBe(OpenRouterModel.QWEN3_CODER_NEXT);
   });

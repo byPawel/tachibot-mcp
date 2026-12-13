@@ -5,17 +5,17 @@
 ### Multi-Model AI Orchestration Platform
 
 [![Version](https://img.shields.io/badge/version-2.37.0-blue.svg)](https://www.npmjs.com/package/tachibot-mcp)
-[![Tools](https://img.shields.io/badge/tools-67_active-brightgreen.svg)](#-tool-ecosystem-67-tools)
+[![Tools](https://img.shields.io/badge/tools-66_active-brightgreen.svg)](#-tool-ecosystem-66-tools)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-green.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen.svg)](https://nodejs.org)
 [![MCP](https://img.shields.io/badge/MCP-Compatible-purple.svg)](https://modelcontextprotocol.io)
 
-**67 AI tools. 11 providers. One protocol.**
+**66 AI tools. 10 providers. One protocol.**
 
 Orchestrate Perplexity, Grok 4.7, GPT-6.2 Astra, Gemini, Qwen, Kimi K3, and MiniMax M3
 from Claude Code, Claude Desktop, Cursor, or any MCP client.
 
-[Get Started](#-quick-start) &#183; [View Tools](#-tool-ecosystem-67-tools) &#183; [Documentation](https://tachibot.com/docs)
+[Get Started](#-quick-start) &#183; [View Tools](#-tool-ecosystem-66-tools) &#183; [Documentation](https://tachibot.com/docs)
 
 <br>
 
@@ -199,7 +199,7 @@ Skills automatically adapt to your configured API keys. Even with just 1-2 provi
 ## Key Features
 
 ### Multi-Model Intelligence
-- **67 AI Tools** across 11 providers &mdash; Perplexity, Grok, GPT-6, Gemini, Qwen, Kimi, MiniMax, DeepSeek, GLM (Zhipu), StepFun, TypeSafe Jev, plus free local models (Ollama / LM Studio / llama.cpp / vLLM)
+- **66 AI Tools** across 10 providers &mdash; Perplexity, Grok, GPT-6, Gemini, Qwen, Kimi, MiniMax, DeepSeek, GLM (Zhipu), TypeSafe Jev, plus free local models (Ollama / LM Studio / llama.cpp / vLLM)
 - **Gemini 4 Carbon** (`gemini-4-carbon`, GA Nov 10 2026) &mdash; reasoning/judge default (Argon was deprecated Dec 1 2026); set `TACHI_GEMINI_PRO_MODEL=gemini-3.1-pro-preview` to roll back. Flash/search tier is `gemini-3.8-flash`
 - **Multi-Model Council** &mdash; planner_maker synthesizes plans from six labs into bite-sized TDD steps. Code analysis runs on DeepSeek V4 Pro; set `TACHI_PLANNER_TIER=standard` for the cheaper Qwen3-Coder-Next lineup
 - **Jury** &mdash; the GPT juror runs on `gpt-6.2-sol`; override with `TACHI_JURY_OPENAI_MODEL` (e.g. `gpt-6.2-astra`)
@@ -216,11 +216,11 @@ Skills automatically adapt to your configured API keys. Even with just 1-2 provi
 | Profile | Tools | Best For |
 |---------|-------|----------|
 | **Minimal** | 14 | Quick tasks, low token budget |
-| **Research Power** | 38 | Deep investigation, multi-source |
+| **Research Power** | 36 | Deep investigation, multi-source |
 | **Code Focus** | 43 | Software development, SWE tasks |
-| **Balanced** | 56 | General-purpose, mixed workflows |
+| **Balanced** | 55 | General-purpose, mixed workflows |
 | **Heavy Coding** | 59 | Max code tools + agentic workflows |
-| **Full** (default) | 68 | Everything enabled |
+| **Full** (default) | 66 | Everything enabled |
 
 ### Developer Experience
 - **Claude Code** &mdash; First-class support
@@ -312,13 +312,13 @@ An environment variable always beats the file. `tachibot models` makes no reques
 
 ---
 
-## Tool Ecosystem (67 Tools)
+## Tool Ecosystem (66 Tools)
 
 ### Research & Search (6)
 `perplexity_ask` &#183; `perplexity_reason` &#183; `grok_search` &#183; `grok_search_lite` &#183; `openai_search` &#183; `gemini_search`
 
-### Reasoning & Planning (15)
-`grok_reason` &#183; `openai_reason` &#183; `qwen_reason` &#183; `qwq_reason` &#183; `kimi_thinking` &#183; `kimi_decompose` &#183; `deepseek_reason` &#183; `glm_reason` &#183; `stepfun_reason` &#183; `planner_maker` &#183; `planner_runner` &#183; `list_plans` &#183; `spec_writer` &#183; `blog_writer`
+### Reasoning & Planning (13)
+`grok_reason` &#183; `openai_reason` &#183; `qwen_reason` &#183; `qwq_reason` &#183; `kimi_thinking` &#183; `kimi_decompose` &#183; `deepseek_reason` &#183; `glm_reason` &#183; `planner_maker` &#183; `planner_runner` &#183; `list_plans` &#183; `spec_writer` &#183; `blog_writer`
 
 ### Code Intelligence (11)
 `kimi_code` &#183; `grok_code` &#183; `grok_debug` &#183; `qwen_coder` &#183; `qwen_algo` &#183; `qwen_competitive` &#183; `deepseek_algo` &#183; `minimax_code` &#183; `minimax_agent` &#183; `testgen` &#183; `debug_triage`

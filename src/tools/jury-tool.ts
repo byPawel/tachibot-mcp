@@ -51,7 +51,7 @@ const JUROR_MAX_TOKENS = 8000;
 export { isProviderFailure };
 
 /** Every juror key; a juror without a prompt body (or registry entry) is a compile error. */
-type JurorName = "grok" | "openai" | "qwen" | "qwen_reason" | "kimi" | "perplexity" | "minimax" | "deepseek" | "glm" | "stepfun" | "local";
+type JurorName = "grok" | "openai" | "qwen" | "qwen_reason" | "kimi" | "perplexity" | "minimax" | "deepseek" | "glm" | "local";
 
 /** System prompt text per juror (before the shared format block). Each juror keeps a distinct brief. */
 const JUROR_PROMPT_BODIES: Record<JurorName, string> = {
@@ -64,7 +64,6 @@ const JUROR_PROMPT_BODIES: Record<JurorName, string> = {
   minimax: `You are an agentic reasoner built for long-horizon multi-step work. Focus on practical execution and step-by-step plans.`,
   deepseek: `You are a frontier reasoner strong on math and logic chains. Reason rigorously, show the chain, then conclude.`,
   glm: `You are a frontier agentic reasoner strong on software engineering and tool use. Plan, reason through tool-use/steps, then give a decisive verdict.`,
-  stepfun: `You are an efficient frontier reasoner. Reason tightly, then conclude.`,
   local: `You are a local open-weights model acting as an independent juror. Be rigorous and concise.`,
 };
 
@@ -170,15 +169,6 @@ const JUROR_ENTRIES: Record<JurorName, JurorEntry> = {
       { role: "user", content: q }
     ], OpenRouterModel.GLM_5_3, 0.3, JUROR_MAX_TOKENS),
   },
-  stepfun: {
-    label: "StepFun 5 Preview (Efficient Reasoning)",
-    role: "Reason efficiently and tightly. Strong on math/AIME-style problems at low cost.",
-    model: () => effectiveOpenRouterModel(OpenRouterModel.STEPFUN_5_PREVIEW).id,
-    call: async (q) => callOpenRouter([
-      { role: "system", content: jurorSystemPrompt("stepfun") },
-      { role: "user", content: q }
-    ], OpenRouterModel.STEPFUN_5_PREVIEW, 0.3, JUROR_MAX_TOKENS),
-  },
 
   // Local open-weights juror — free, offline, ZERO token cost. Its judgment is
   // uncorrelated with the frontier vendors above, which is exactly what reduces
@@ -225,7 +215,7 @@ export const juryTool = defineModelTool({
   parameters: z.object({
     question: z.string().describe("The question or problem for the jury to evaluate (REQUIRED)"),
     jurors: z.string().optional()
-      .describe("Comma-separated juror models (default: grok,deepseek,kimi,openai). Available: grok, openai, qwen, qwen_reason, kimi, perplexity, minimax, deepseek, glm, stepfun, local (free offline — uses LOCAL_LLM_MODEL via Ollama/LM Studio; 'hermes' accepted as legacy alias)"),
+      .describe("Comma-separated juror models (default: grok,deepseek,kimi,openai). Available: grok, openai, qwen, qwen_reason, kimi, perplexity, minimax, deepseek, glm, local (free offline — uses LOCAL_LLM_MODEL via Ollama/LM Studio; 'hermes' accepted as legacy alias)"),
     mode: z.enum(["synthesize", "evaluate", "rank", "resolve"])
       .optional()
       .default("synthesize")

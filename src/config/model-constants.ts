@@ -297,6 +297,8 @@ export const DEFAULT_WORKFLOW_SETTINGS = {
 // When new models release, update ONLY this section!
 // All tools automatically use the new models.
 // ============================================================================
+// UPDATED Dec 13, 2026: StepFun removed (stepfun_reason, the stepfun juror, model.stepfun): the pinned
+//   stepfun/step-5-preview left OpenRouter (404 "no provider serves this model", verified live Dec 13).
 // UPDATED Dec 4, 2026: OpenAI default gpt-6-astra -> gpt-6.2-astra, SOL gpt-6.1-sol -> gpt-6.2-sol (Nov 17),
 //   TERRA gpt-5.6-terra -> gpt-6.1-terra (Oct 26); Gemini Pro gemini-4-argon -> gemini-4-carbon (Argon
 //   deprecated Dec 1, served by Carbon from Dec 15); grok-build-0.1 retired by xAI Nov 19. Grok 4.7 unchanged.

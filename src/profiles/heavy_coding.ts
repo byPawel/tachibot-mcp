@@ -1,7 +1,7 @@
 import { ProfileConfig } from './types.js';
 
 export const heavyCodingProfile: ProfileConfig = {
-  description: "Heavy coding with all reasoning & code tools (60 tools)",
+  description: "Heavy coding with all reasoning & code tools (59 tools)",
   tools: {
     // Core reasoning - all enabled
     think: true,
@@ -58,7 +58,6 @@ export const heavyCodingProfile: ProfileConfig = {
     deepseek_reason: true,     // Frontier reasoning/math (open-weight)
     deepseek_algo: true,       // Algorithmic review - top AIME/CodeElo
     glm_reason: true,          // Agentic SWE reasoning (SWE-Bench Pro leader)
-    stepfun_reason: true,      // Efficient reasoning
     local_query: true,         // Local open-weight coding model (zero-cost/offline)
 
     // Workflow - minimal set for execution

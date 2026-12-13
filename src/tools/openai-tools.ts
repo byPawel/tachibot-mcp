@@ -4,6 +4,7 @@
  * Uses centralized model constants from model-constants.ts
  */
 
+import { explicitlyChosen } from "../models/auto-call.js";
 import { z } from "zod";
 import { reasoningTimeoutMs } from '../config/timeout-config.js';
 import { defineModelTool } from "./factory/define-model-tool.js";
@@ -24,6 +25,9 @@ import { traceSpan, traceUsage, lastMessageText } from "../utils/trace-bus.js";
 import { getOpenAITransport } from "../utils/openai-transport.js";
 import { isAzureOpenAIRequested } from "../utils/api-keys.js";
 import { isWebSearchAllowed } from "../utils/provider-lock.js";
+import { roleForPinnedModel } from "../config/roles.js";
+import { loadUserConfig } from "../config/user-config.js";
+import { announceAutoOnce, decideAuto, recordAutoFailure, recordAutoSuccess } from "../models/auto-state.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -240,6 +244,25 @@ const MODEL_FALLBACKS: Record<string, string[]> = {
   "gpt-5.4-pro": ["gpt-5.6-sol", "gpt-5.6-terra"]
 };
 
+/**
+ * Opt-in auto: the probed successor of `model` when `model` is the pinned id of an OpenAI role
+ * that has auto on (`tachibot config set auto.model.openai_flagship on`), else null. Never throws.
+ */
+export function openAIAutoCandidate(model: string, env: NodeJS.ProcessEnv = process.env): string | null {
+  try {
+    const role = roleForPinnedModel(model);
+    if (!role || role.provider !== "openai") return null;
+    const config = loadUserConfig().config;
+    if (explicitlyChosen(model, env, config)) return null;
+    const d = decideAuto(role, env, config);
+    if (d.state !== "active" || d.candidate === model) return null;
+    announceAutoOnce(role.id, d.candidate, model);
+    return d.candidate;
+  } catch {
+    return null;
+  }
+}
+
 export function callOpenAI(...args: Parameters<typeof callOpenAIImpl>): Promise<string> {
   return traceSpan('model', `openai:${args[1] ?? OPENAI_MODELS.INSTANT}`, lastMessageText(args[0]), () => callOpenAIImpl(...args));
 }
@@ -290,7 +313,12 @@ async function callOpenAIImpl(
   // Model fallback chain
 
   // TACHI_MODEL_FALLBACK=off: answer with the requested model or report its error
-  const modelsToTry = [model, ...(modelFallbackEnabled() ? MODEL_FALLBACKS[model] || [] : [])];
+  // Opt-in auto: a probed successor goes first and the pinned model is its first fallback.
+  // `primary` is the model this call asks for; anything else that answers gets the banner.
+  const autoModel = openAIAutoCandidate(model);
+  const pinnedChain = [model, ...(modelFallbackEnabled() ? MODEL_FALLBACKS[model] || [] : [])];
+  const modelsToTry: string[] = autoModel ? (modelFallbackEnabled() ? [autoModel, ...pinnedChain] : [autoModel]) : pinnedChain;
+  const primary: string = autoModel ?? model;
   let firstFailureReason = '';
   console.error(`🔍 TRACE: Models to try: ${modelsToTry.join(', ')}`);
   // Every attempt is recorded — reporting only the LAST one hides why the
@@ -304,7 +332,12 @@ async function callOpenAIImpl(
   const chainDeadline = Date.now() + 2 * attemptTimeoutMs;
 
   for (const currentModel of modelsToTry) {
-    if (currentModel !== model && Date.now() >= chainDeadline) {
+    // Reaching the pin means the auto candidate did not answer (billing and terminal failures
+    // return before this): count it, and after two in a row the candidate is held.
+    if (autoModel && currentModel === model && recordAutoFailure(autoModel, firstFailureReason || 'request failed')) {
+      console.error(`[tachibot] auto: ${autoModel} is held after repeated failures; ${model} runs until a fresh probe succeeds`);
+    }
+    if (currentModel !== primary && Date.now() >= chainDeadline) {
       attemptErrors.push(`${currentModel} → not tried: overall time budget (${Math.round((2 * attemptTimeoutMs) / 1000)}s) exhausted`);
       break;
     }
@@ -467,7 +500,8 @@ async function callOpenAIImpl(
       console.error(`🔍 TRACE: ${currentModel} SUCCESS - Response length: ${rawContent.length}`);
 
       // Never silent: a fallback model's answer says which model answered and why
-      const banner = currentModel !== model ? degradedBanner(model, currentModel, firstFailureReason || 'request failed') : '';
+      if (autoModel && currentModel === autoModel) recordAutoSuccess(autoModel);
+      const banner = currentModel !== primary ? degradedBanner(primary, currentModel, firstFailureReason || 'request failed') : '';
       return banner + stripFormatting(rawContent);
 
     } catch (error) {
@@ -493,7 +527,7 @@ async function callOpenAIImpl(
   const deploymentHint = transport.provider === 'azure' && attemptErrors.some((e) => /→ 404|DeploymentNotFound/.test(e))
     ? `\nAzure addresses deployments, not model ids: map them with AZURE_OPENAI_DEPLOYMENTS="${model}=<your-deployment-name>".`
     : '';
-  return `[${transport.label} request failed. Requested "${model}"; tried ${modelsToTry.join(' → ')}.\n${attemptLog}${deploymentHint}]`;
+  return `[${transport.label} request failed. Requested "${primary}"; tried ${modelsToTry.join(' → ')}.\n${attemptLog}${deploymentHint}]`;
 }
 
 

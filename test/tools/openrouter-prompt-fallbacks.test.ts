@@ -28,7 +28,6 @@ const {
   qwenReasonTool,
   deepseekReasonTool,
   glmReasonTool,
-  stepfunReasonTool,
 } = await import("../../src/tools/openrouter-tools.js");
 
 const fakeCtx = {
@@ -96,13 +95,6 @@ const cases = [
     extraArgs: {},
     defaultText: "Reason as an agent: define the goal",
     known: { approach: "systematic", text: "verification at each step" },
-  },
-  {
-    tool: stepfunReasonTool,
-    name: "stepfun_reason",
-    extraArgs: {},
-    defaultText: "weighing perspectives and implications before concluding",
-    known: { approach: "mathematical", text: "explicit derivations" },
   },
 ] as const;
 

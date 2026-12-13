@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 /**
  * Model fallback policy — one place that decides WHETHER a provider helper may answer
  * with a different model than the one requested, and HOW that is disclosed.
@@ -15,7 +16,19 @@
  */
 
 /** TACHI_MODEL_FALLBACK=off|false|0|no disables every model swap. Read per call. */
+const noSwapScope = new AsyncLocalStorage<true>();
+
+/**
+ * Run `fn` with every model swap switched off, as if TACHI_MODEL_FALLBACK=off. Used for an auto
+ * candidate attempt: the candidate answers itself or fails, and the caller alone decides the
+ * fallback (the pinned model, under a banner) — never a provider's own chain underneath it.
+ */
+export function withoutModelSwaps<T>(fn: () => Promise<T>): Promise<T> {
+  return noSwapScope.run(true, fn);
+}
+
 export function modelFallbackEnabled(): boolean {
+  if (noSwapScope.getStore()) return false;
   return !/^(off|false|0|no|disabled?)$/i.test(process.env.TACHI_MODEL_FALLBACK?.trim() ?? "");
 }
 

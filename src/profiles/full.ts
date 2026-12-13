@@ -1,7 +1,7 @@
 import { ProfileConfig } from './types.js';
 
 export const fullProfile: ProfileConfig = {
-  description: "Default profile — all tools enabled for maximum capability (67 tools)",
+  description: "Default profile — all tools enabled for maximum capability (66 tools)",
   tools: {
     think: true,
     focus: true,
@@ -47,7 +47,6 @@ export const fullProfile: ProfileConfig = {
     deepseek_reason: true,
     deepseek_algo: true,
     glm_reason: true,
-    stepfun_reason: true,
     local_query: true,
     workflow: true,
     list_workflows: true,

@@ -65,7 +65,7 @@ if (fs.existsSync(configPath)) {
             if (tachiConfig.env) {
                 console.log('\n🔑 API Keys configured:');
                 // Each entry may list alternative env var names (any one satisfies it).
-                // OPENROUTER_API_KEY gates ~30 tools (DeepSeek, GLM, Kimi, Qwen, MiniMax, StepFun, ERNIE).
+                // OPENROUTER_API_KEY gates ~30 tools (DeepSeek, GLM, Kimi, Qwen, MiniMax).
                 const keys = [
                     ['PERPLEXITY_API_KEY'],
                     ['GROK_API_KEY', 'XAI_API_KEY'],

@@ -11,6 +11,7 @@ import { z } from "zod";
 import { defineModelTool } from "./factory/define-model-tool.js";
 import { getOpenRouterApiKey } from "../utils/api-keys.js";
 import { resolveRole } from "../config/roles.js";
+import { withAutoCandidate } from "../models/auto-call.js";
 
 export const JEV_API_URL = "https://openrouter.ai/api/v1/systemone";
 /** Active Jev model: TACHI_MODEL_JEV / config role override, else the pin. Used by the tool and the workflow mapper. */
@@ -81,37 +82,43 @@ export const jevDecideTool = defineModelTool({
     const apiKey = getOpenRouterApiKey();
     if (!apiKey) return "[OpenRouter API key not configured. Add OPENROUTER_API_KEY to .env file]";
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), JEV_TIMEOUT_MS);
-    try {
-      const response = await fetch(JEV_API_URL, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-          "HTTP-Referer": "https://tachibot-mcp.local",
-          "X-Title": "Tachibot MCP Server",
-        },
-        body: JSON.stringify(built.body),
-        signal: controller.signal,
-      });
-      if (!response.ok) {
-        const errorText = await response.text();
-        return `[Jev error: ${response.status} ${response.statusText} - ${errorText.slice(0, 1500)}]`;
-      }
-      const data = (await response.json()) as any;
-      if (!data?.answers) return `[Jev error: response had no answers - ${JSON.stringify(data).slice(0, 500)}]`;
-      return JSON.stringify({ model: data.model, answers: data.answers, usage: data.usage }, null, 2);
-    } catch (error) {
-      if (error instanceof Error && error.name === "AbortError") {
-        return `[Jev timeout: request exceeded ${JEV_TIMEOUT_MS / 1000}s]`;
-      }
-      return `[Jev error: ${error instanceof Error ? error.message : String(error)}]`;
-    } finally {
-      clearTimeout(timeoutId);
-    }
+    // Opt-in auto: a probed successor of the pinned Jev goes first, the pin next. No banner:
+    // the output is JSON, and its `model` field already names the model that answered.
+    return withAutoCandidate(String(built.body.model), "openrouter", (model) => sendJevRequest({ ...built.body, model }, apiKey), { banner: false });
   },
 });
+
+async function sendJevRequest(body: Record<string, unknown>, apiKey: string): Promise<string> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), JEV_TIMEOUT_MS);
+  try {
+    const response = await fetch(JEV_API_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+        "HTTP-Referer": "https://tachibot-mcp.local",
+        "X-Title": "Tachibot MCP Server",
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      const errorText = await response.text();
+      return `[Jev error: ${response.status} ${response.statusText} - ${errorText.slice(0, 1500)}]`;
+    }
+    const data = (await response.json()) as any;
+    if (!data?.answers) return `[Jev error: response had no answers - ${JSON.stringify(data).slice(0, 500)}]`;
+    return JSON.stringify({ model: data.model, answers: data.answers, usage: data.usage }, null, 2);
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      return `[Jev timeout: request exceeded ${JEV_TIMEOUT_MS / 1000}s]`;
+    }
+    return `[Jev error: ${error instanceof Error ? error.message : String(error)}]`;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
 
 export function getAllJevTools() {
   return [jevDecideTool] as const;

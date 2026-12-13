@@ -3,7 +3,7 @@
   "dxt_version": "1.1.1",
   "name": "tachibot-mcp",
   "version": "2.37.0",
-  "description": "Multi-model AI orchestration platform with 67 tools across Perplexity, Grok, OpenAI, Gemini, DeepSeek, GLM, Kimi, Qwen, MiniMax, StepFun, ERNIE, and local models",
+  "description": "Multi-model AI orchestration platform with 66 tools across Perplexity, Grok, OpenAI, Gemini, DeepSeek, GLM, Kimi, Qwen, MiniMax, and local models",
   "author": {
     "name": "Pawel Pawlowski",
     "email": "108490+byPawel@users.noreply.github.com",
@@ -37,7 +37,7 @@
     "TACHIBOT_PROFILE": {
       "title": "Tool Profile",
       "type": "string",
-      "description": "Select tool profile: minimal (14), research_power (38), code_focus (43), balanced (56, default), heavy_coding (59), or full (67 — every tool)",
+      "description": "Select tool profile: minimal (14), research_power (36), code_focus (43), balanced (55), heavy_coding (59), or full (66 — every tool, default)",
       "default": "balanced"
     },
     "PERPLEXITY_API_KEY": {
@@ -67,7 +67,7 @@
     "OPENROUTER_API_KEY": {
       "title": "OpenRouter API Key",
       "type": "string",
-      "description": "Powers the DeepSeek, GLM, Kimi, Qwen, MiniMax, StepFun and ERNIE tools — roughly 20 tools will not register without it (Get from openrouter.ai)",
+      "description": "Powers the DeepSeek, GLM, Kimi, Qwen and MiniMax tools — roughly 20 tools will not register without it (Get from openrouter.ai)",
       "required": false
     },
     "TACHI_ENABLE_CACHE": {

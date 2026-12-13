@@ -23,6 +23,10 @@ export interface CatalogModel {
   supportedParameters: string[];
   expiresAt?: string;
   aliasTarget?: string;
+  /** Listed context window, tokens. */
+  contextLength?: number;
+  /** Listed maximum completion tokens. */
+  maxOutput?: number;
 }
 
 export interface RoleCandidate {
@@ -39,6 +43,18 @@ export interface RoleCandidate {
   pinnedPriceIn?: number;
   pinnedPriceOut?: number;
   missingParams: string[];
+  contextLength?: number;
+  maxOutput?: number;
+  pinnedContextLength?: number;
+  pinnedMaxOutput?: number;
+  /** The candidate's own expiration date, when the listing gives one. */
+  expiresAt?: string;
+  /**
+   * Set for a successor found in a direct provider's own list: that list may publish no context
+   * or output limit (OpenAI publishes neither, xAI no output limit), so an unknown limit does not
+   * block there. A limit that IS known and smaller still does.
+   */
+  limitsOptional?: boolean;
 }
 
 export interface RoleWarning {
@@ -55,6 +71,8 @@ function perMillion(v: unknown): number | undefined {
   const n = typeof v === "string" || typeof v === "number" ? Number(v) : NaN;
   return Number.isFinite(n) && n >= 0 ? Math.round(n * 1e6 * 1e4) / 1e4 : undefined;
 }
+
+const posInt = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : undefined);
 
 export function normalizeListing(raw: unknown): CatalogModel[] {
   const data = (raw as { data?: unknown } | null)?.data;
@@ -75,6 +93,8 @@ export function normalizeListing(raw: unknown): CatalogModel[] {
         : [],
       expiresAt: str(r.expiration_date),
       aliasTarget: typeof target === "string" ? str(target) : str(target?.slug),
+      contextLength: posInt(r.context_length),
+      maxOutput: posInt(r.top_provider?.max_completion_tokens),
     });
   }
   return out;
@@ -143,6 +163,11 @@ export function findCandidates(roles: readonly RoleDef[], catalog: CatalogModel[
       pinnedPriceIn: pinned?.priceIn,
       pinnedPriceOut: pinned?.priceOut,
       missingParams: pinned ? pinned.supportedParameters.filter((p) => !(c.row?.supportedParameters ?? []).includes(p)) : [],
+      contextLength: c.row?.contextLength,
+      maxOutput: c.row?.maxOutput,
+      pinnedContextLength: pinned?.contextLength,
+      pinnedMaxOutput: pinned?.maxOutput,
+      expiresAt: c.row?.expiresAt,
     });
   }
   return out;

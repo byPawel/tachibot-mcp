@@ -827,7 +827,12 @@ async function initializeServer() {
     console.error("✅ Server.start() called successfully");
 
     // Model-listing freshness: one background refresh, never awaited, silent, lock-aware.
-    import("./models/catalog-cache.js").then((m) => m.backgroundRefreshCatalog()).catch(() => {});
+    import("./models/catalog-cache.js")
+      .then((m) => m.backgroundRefreshCatalog())
+      // Opt-in auto: probe the candidates of roles with auto on, once the listing is current.
+      .then(() => import("./models/auto-probe.js"))
+      .then((m) => m.backgroundQualifyAuto())
+      .catch(() => {});
 
     // Keep the process alive with a heartbeat
     // This ensures the server doesn't exit prematurely

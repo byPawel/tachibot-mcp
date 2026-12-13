@@ -20,6 +20,7 @@ import { modelFallbackEnabled, isBillingFailure, describeFailure, degradedBanner
 import { isProviderFailure } from "../utils/provider-failure.js";
 import { traceSpan, traceUsage, traceSwap, lastMessageText } from "../utils/trace-bus.js";
 import { resolveRole, roleForPinnedModel, type RoleSource } from "../config/roles.js";
+import { announceAutoOnce, recordAutoFailure, recordAutoSuccess } from "../models/auto-state.js";
 import type { UserConfig } from "../config/user-config.js";
 
 // Load .env in-module rather than relying on import order.
@@ -38,7 +39,7 @@ import type { UserConfig } from "../config/user-config.js";
 //
 // That coupling is invisible and load-bearing: reordering registry's imports, or dropping
 // grok-tools, would silently unregister every OpenRouter-backed tool (Qwen, QwQ, Kimi,
-// MiniMax, DeepSeek, GLM, StepFun, and the planner tools) with no error at all.
+// MiniMax, DeepSeek, GLM, and the planner tools) with no error at all.
 // Loading dotenv here makes this module self-sufficient. Non-override, matching every
 // other tool module, so an ambient var still wins — that precedence is deliberate
 // (12-factor) and unchanged.
@@ -89,10 +90,6 @@ export enum OpenRouterModel {
   GLM_5_1 = "z-ai/glm-5.1",                            // SWE-Bench Pro 58.4, agentic tool-use (fallback)
   GLM_5 = "z-ai/glm-5",                                // GLM-5 base (fallback)
 
-  // StepFun models
-  STEPFUN_5_PREVIEW = "stepfun/step-5-preview",        // CURRENT (Oct 8, 2026): flagship agentic, 600B/27B-active MoE, 1M ctx, $1/$2.70 (verified 2026-10-14)
-  STEPFUN_3_7 = "stepfun/step-3.7-flash",              // Previous (May 2026), efficient reasoning, 196B (fallback)
-  STEPFUN_3_5 = "stepfun/step-3.5-flash",              // Previous flash (fallback)
 
   // Baidu ERNIE: removed 2026-10-14 — baidu/ernie-4.5-vl-424b-a47b expired from OpenRouter on Oct 8
   // and no Baidu model is listed there any more (ernie_reason tool + ernie juror dropped).
@@ -113,8 +110,6 @@ const MODEL_FALLBACKS: Partial<Record<OpenRouterModel, OpenRouterModel>> = {
   [OpenRouterModel.GLM_5_3]: OpenRouterModel.GLM_5_2,           // Fall back to GLM-5.2 if 5.3 fails
   [OpenRouterModel.GLM_5_2]: OpenRouterModel.GLM_5_1,           // Fall back to GLM-5.1 if 5.2 fails
   [OpenRouterModel.GLM_5_1]: OpenRouterModel.GLM_5,              // Fall back to GLM-5 base if 5.1 fails
-  [OpenRouterModel.STEPFUN_5_PREVIEW]: OpenRouterModel.STEPFUN_3_7, // Preview model — fall back to 3.7 flash
-  [OpenRouterModel.STEPFUN_3_7]: OpenRouterModel.STEPFUN_3_5, // Fall back to 3.5 flash if 3.7 fails
   [OpenRouterModel.MINIMAX_M3]: OpenRouterModel.MINIMAX_M2_7, // Fall back to M2.7 if M3 fails
 };
 
@@ -134,6 +129,8 @@ interface OpenRouterOptions {
   __retry?: boolean;
   /** Internal: the id chosen on the operation's first attempt, carried through every re-entry. */
   __effective?: string;
+  /** Internal: `__effective` is the candidate that opt-in auto chose (not a user override). */
+  __auto?: boolean;
 }
 
 /**
@@ -186,13 +183,26 @@ export function callOpenRouter(...args: Parameters<typeof callOpenRouterImpl>): 
   const opt = args[4];
   const isRetry = typeof opt === 'boolean' ? opt : !!opt?.__retry;
   let effective = typeof opt === 'object' ? opt.__effective : undefined;
+  let autoCandidate: string | undefined;
   if (!effective) {
     // Resolve once per operation; legacy fallback hops (__retry) send the model they were given.
-    effective = isRetry ? model : effectiveOpenRouterModel(model).id;
+    const resolved = isRetry ? undefined : effectiveOpenRouterModel(model);
+    effective = resolved?.id ?? model;
+    if (resolved?.source === "auto" && resolved.roleId && effective !== model) {
+      autoCandidate = effective;
+      announceAutoOnce(resolved.roleId, effective, model);
+    }
     const base = typeof opt === 'object' ? opt : (opt ? { __retry: true } : {});
-    args = [args[0], args[1], args[2], args[3], { ...base, __effective: effective }, args[5], args[6]];
+    args = [args[0], args[1], args[2], args[3], { ...base, __effective: effective, ...(autoCandidate ? { __auto: true } : {}) }, args[5], args[6]];
   }
-  return traceSpan('model', `openrouter:${effective}`, lastMessageText(args[0]), () => callOpenRouterImpl(...args));
+  const run = traceSpan('model', `openrouter:${effective}`, lastMessageText(args[0]), () => callOpenRouterImpl(...args));
+  if (!autoCandidate) return run;
+  // The candidate answered itself (no pin hop, no error): its failure count starts over.
+  const candidate = autoCandidate;
+  return run.then((result) => {
+    if (!isProviderFailure(result) && !result.startsWith("[degraded:")) recordAutoSuccess(candidate);
+    return result;
+  });
 }
 
 async function callOpenRouterImpl(
@@ -216,6 +226,7 @@ async function callOpenRouterImpl(
   // carried through every re-entry. `model` stays the pinned/requested id.
   const effective = options.__effective ?? (_isRetry ? model : effectiveOpenRouterModel(model).id);
   const overridden = effective !== model;
+  const viaAuto = overridden && !_isRetry && !!options.__auto;
   const carry: OpenRouterOptions = { ...options, __retry: _isRetry, __effective: effective };
 
   // One hop from an overridden id back to the pin. Forbidden when fallback is off, for
@@ -224,6 +235,9 @@ async function callOpenRouterImpl(
     if (!overridden || _isRetry || !shouldUseModelFallback(status, errorText)) return null;
     const reason = describeFailure(errorText, status);
     console.error(`[OpenRouter] ${effective} failed (${status ?? reason}), falling back to pinned ${model}`);
+    if (viaAuto && recordAutoFailure(effective, `${status ?? "error"}: ${reason}`)) {
+      console.error(`[tachibot] auto: ${effective} is held after repeated failures; ${model} runs until a fresh probe succeeds`);
+    }
     traceSwap(model, `${effective} failed (${status ?? reason}); sent pinned ${model}`, 2);
     const result = await callOpenRouter(messages, model, temperature, maxTokens,
       { ...options, __retry: true, __effective: model }, timeoutMs, _budgetRetry);
@@ -248,6 +262,9 @@ async function callOpenRouterImpl(
       ...(options.presence_penalty !== undefined && { presence_penalty: options.presence_penalty }),
       ...(options.frequency_penalty !== undefined && { frequency_penalty: options.frequency_penalty }),
       ...(options.reasoning_effort !== undefined && { reasoning_effort: options.reasoning_effort }),
+      // An auto candidate's default effort is unmeasured (Qwen3.8 Max defaulted to `high`):
+      // pin it; OpenRouter drops the field for models without reasoning.
+      ...(options.reasoning_effort === undefined && viaAuto && { reasoning_effort: "medium" }),
     };
 
     const response = await fetch(OPENROUTER_API_URL, {
@@ -1623,57 +1640,6 @@ ${FORMAT_INSTRUCTION}`
 };
 
 /**
- * StepFun Reason Tool
- * Reasoning with StepFun Step 5 Preview (Oct 8, 2026: 600B/27B-active MoE, agentic/SWE focus);
- * falls back to Step 3.7 Flash.
- * Best for: cost-sensitive deep reasoning where quality must stay near-frontier.
- */
-export const stepfunReasonTool = {
-  name: "stepfun_reason",
-  description: "Deep reasoning at low cost (StepFun). Use when you want a reasoning second opinion cheaply, or as a jury member for lab diversity. Put your PROBLEM in the 'problem' parameter.",
-  parameters: z.object({
-    problem: z.string().describe("The problem to reason about (REQUIRED - put your question here)"),
-    context: z.string().optional().describe("Additional context for the reasoning task"),
-    files: z.array(z.string()).optional().describe("File paths to read as code context. Supports line ranges: 'src/foo.ts:100-200'. Model sees ACTUAL CODE."),
-    approach: z.string()
-      .optional()
-      .default("analytical")
-      .describe("Reasoning approach (e.g., analytical, mathematical, step-by-step)")
-  }),
-  execute: async (args: {
-    problem: string;
-    context?: string;
-    files?: string[];
-    approach?: string;
-  }, { log, reportProgress }: any) => {
-    const approachPrompts: Record<string, string> = {
-      analytical: "Analyze deeply, weighing perspectives and implications before concluding",
-      mathematical: "Apply rigorous mathematical reasoning with explicit derivations",
-      "step-by-step": "Break the problem down systematically, showing every intermediate step"
-    };
-    const fileContext = args.files?.length
-      ? `\n\nSOURCE CODE:\n${readFilesIntoContext(args.files)}`
-      : "";
-    const messages = [
-      {
-        role: "system",
-        content: `You are an efficient frontier reasoning model with strong math and software-engineering results.
-${approachPrompts[args.approach as keyof typeof approachPrompts] || approachPrompts['analytical']}.
-Be efficient: reason tightly, then give a clear conclusion. Flag assumptions explicitly.
-${args.context ? `Context: ${args.context}` : ''}
-${FORMAT_INSTRUCTION}`
-      },
-      { role: "user", content: args.problem + fileContext }
-    ];
-    const reportFn = reportProgress ?? (async () => {});
-    return await withHeartbeat(
-      () => callOpenRouter(messages, OpenRouterModel.STEPFUN_5_PREVIEW, 0.3, 8000),
-      reportFn
-    );
-  }
-};
-
-/**
  * Check if OpenRouter is available
  */
 export function isOpenRouterAvailable(): boolean {
@@ -1707,6 +1673,5 @@ export function getAllOpenRouterTools() {
     deepseekReasonTool,  // DeepSeek V4 Pro - frontier reasoning/math (open-weight)
     deepseekAlgoTool,    // DeepSeek V4 Pro - algorithmic code review (top AIME/CodeElo)
     glmReasonTool,       // Zhipu GLM-5.3 - agentic reasoning (1M ctx, long-horizon coding)
-    stepfunReasonTool,   // StepFun Step 5 Preview - agentic reasoning (600B/27B MoE)
   ];
 }

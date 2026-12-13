@@ -2,7 +2,7 @@
  * callOpenRouter — MODEL_FALLBACKS trigger.
  *
  * BUG (found in Codex review 2026-10-14): the configured fallbacks (K3 -> K2.7-Code,
- * DeepSeek V4 Pro -> V4.1 Flash, GLM 5.3 -> 5.2, StepFun 5 Preview -> 3.7 Flash …)
+ * DeepSeek V4 Pro -> V4.1 Flash, GLM 5.3 -> 5.2 …)
  * fired ONLY on Alibaba's "FreeTierOnly" error, so a retired/preview model's 404 or a
  * 429 returned an error with its fallback unused. The one hop also dropped options
  * (reasoning_effort) by passing a bare `true`.
@@ -42,10 +42,10 @@ describe("callOpenRouter model fallback", () => {
   test.each([404, 429, 503])("HTTP %i hops once to the configured fallback, keeping options", async (status) => {
     mockStatuses({ status }, { status: 200 });
 
-    const out = await callOpenRouter(msgs, OpenRouterModel.STEPFUN_5_PREVIEW, 0.3, 8000, { reasoning_effort: "medium" });
+    const out = await callOpenRouter(msgs, OpenRouterModel.GLM_5_3, 0.3, 8000, { reasoning_effort: "medium" });
 
     expect(out).toContain("fallback answer");
-    expect(bodies.map((b) => b.model)).toEqual(["stepfun/step-5-preview", "stepfun/step-3.7-flash"]);
+    expect(bodies.map((b) => b.model)).toEqual(["z-ai/glm-5.3", "z-ai/glm-5.2"]);
     expect(bodies[1].reasoning_effort).toBe("medium");
     expect(bodies[1]).not.toHaveProperty("__retry");
   });
@@ -61,7 +61,7 @@ describe("callOpenRouter model fallback", () => {
   test("auth/billing errors do not fall back (another model won't fix them)", async () => {
     mockStatuses({ status: 401, text: "bad key" });
 
-    const out = await callOpenRouter(msgs, OpenRouterModel.STEPFUN_5_PREVIEW, 0.3, 8000);
+    const out = await callOpenRouter(msgs, OpenRouterModel.GLM_5_3, 0.3, 8000);
 
     expect(bodies).toHaveLength(1);
     expect(isProviderFailure(out)).toBe(true);
@@ -70,7 +70,7 @@ describe("callOpenRouter model fallback", () => {
   test("the fallback is a single hop — it never chains", async () => {
     mockStatuses({ status: 404 }, { status: 404 });
 
-    const out = await callOpenRouter(msgs, OpenRouterModel.STEPFUN_5_PREVIEW, 0.3, 8000);
+    const out = await callOpenRouter(msgs, OpenRouterModel.GLM_5_3, 0.3, 8000);
 
     expect(bodies).toHaveLength(2);
     expect(isProviderFailure(out)).toBe(true);
@@ -83,10 +83,10 @@ describe("fallback disclosure + opt-out (TACHI_MODEL_FALLBACK)", () => {
   test("a fallback answer says which model answered and why", async () => {
     mockStatuses({ status: 404 }, { status: 200 });
 
-    const out = await callOpenRouter(msgs, OpenRouterModel.STEPFUN_5_PREVIEW, 0.3, 8000);
+    const out = await callOpenRouter(msgs, OpenRouterModel.GLM_5_3, 0.3, 8000);
 
-    expect(out.startsWith("[degraded: stepfun/step-5-preview unavailable — model not available")).toBe(true);
-    expect(out).toContain("answered by stepfun/step-3.7-flash]");
+    expect(out.startsWith("[degraded: z-ai/glm-5.3 unavailable — model not available")).toBe(true);
+    expect(out).toContain("answered by z-ai/glm-5.2]");
     expect(out).toContain("fallback answer");
     expect(isProviderFailure(out)).toBe(false); // the banner is a success, not an error
   });
@@ -95,7 +95,7 @@ describe("fallback disclosure + opt-out (TACHI_MODEL_FALLBACK)", () => {
     process.env.TACHI_MODEL_FALLBACK = "off";
     mockStatuses({ status: 404, text: "gone" }, { status: 200 });
 
-    const out = await callOpenRouter(msgs, OpenRouterModel.STEPFUN_5_PREVIEW, 0.3, 8000);
+    const out = await callOpenRouter(msgs, OpenRouterModel.GLM_5_3, 0.3, 8000);
 
     expect(bodies).toHaveLength(1);
     expect(isProviderFailure(out)).toBe(true);

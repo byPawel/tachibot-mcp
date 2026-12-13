@@ -13,7 +13,6 @@ test("pins equal the literals they mirror", () => {
   expect(OpenRouterModel.DEEPSEEK_V4_PRO).toBe(PINS.deepseek);
   expect(OpenRouterModel.GLM_5_3).toBe(PINS.glm);
   expect(OpenRouterModel.MINIMAX_M3).toBe(PINS.minimax);
-  expect(OpenRouterModel.STEPFUN_5_PREVIEW).toBe(PINS.stepfun);
   expect(OpenRouterModel.QWEN3_8_MAX).toBe(PINS.qwenMax);
   expect(OpenRouterModel.QWEN3_CODER_NEXT).toBe(PINS.qwenCoder);
   expect(GROK_MODELS._4_7).toBe(PINS.grok);
