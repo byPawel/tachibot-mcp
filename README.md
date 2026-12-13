@@ -63,7 +63,7 @@ from Claude Code, Claude Desktop, Cursor, or any MCP client.
   - `grok-4.7` for `grok_search`
   - `gemini-3.8-flash` for search and Flash
   - `stepfun/step-5-preview`, GLM 5.3, and a DeepSeek V4.1 Flash fallback
-- **`jev_decide` works now.** It asks TypeSafe Jev for yes/no, choice or score answers as calibrated probabilities, for about $0.00002 per call. Workflows can branch on its answers (`if: "gate.answers.grounded.noul < 0.6"`), and `/council`, `/review`, `/prompt` and `/write` use it as a calibration check.
+- **`jev_decide` works now.** It asks TypeSafe Jev for yes/no, choice or score answers as calibrated probabilities, for about $0.00002 per call. Workflows can branch on its answers (`if: "gate.answers.grounded.noul < 0.6"`), and `/review`, `/prompt` and `/write` use it as a calibration check. (`/council` judges with Gemini and the OpenAI flagship, which explain their verdicts.)
 - **Fallbacks are never silent, and can be turned off.** An answer from a backup model starts with `[degraded: X unavailable — <reason>; answered by Y]`. `TACHI_MODEL_FALLBACK=off` turns backup models off entirely. Running out of credits never triggers a fallback.
 - **Fixes:**
   - Rescued Gemini answers were being discarded.

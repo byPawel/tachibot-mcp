@@ -6,7 +6,7 @@ user-invocable: true
 
 # Council — Deep Multi-Model Deliberation
 
-4-phase deep pipeline: research → adversarial debate → sequential reasoning → final resolution, with two near-free Jev calibration gates (evidence sufficiency, calibrated pick). For decisions that deserve thorough analysis.
+4-phase deep pipeline: research → adversarial debate → sequential reasoning → final resolution by two reasoning judges that explain themselves (Gemini leads, GPT gives an independent second opinion). For decisions that deserve thorough analysis.
 
 ## Usage
 ```
@@ -83,26 +83,6 @@ rather than throwing.
 - [Finding 3]
 **Open questions for debate**: [list 2-3 tensions or tradeoffs found]
 ```
-
-### Step 1.4: Evidence Gate (Jev)
-
-Ask Jev whether the research is enough to decide. Jev returns calibrated numbers, not
-prose — it is a gate, never a debater. Cost ~$0.00002, <1s.
-```
-mcp__tachibot-mcp__jev_decide({
-  state: { question: "[query]", research: "[Phase 1 key findings, ≤1500 chars]" },
-  questions: {
-    sufficient: { type: "noul", instructions: "Is this evidence sufficient to make the decision confidently?" }
-  }
-})
-```
-Read `answers.sufficient.noul` (probability 0–1):
-- **≥ 0.6** → proceed.
-- **0.35–0.6** → run ONE more targeted search on the weakest angle, then proceed.
-- **< 0.35** → proceed, but cap final confidence at Medium and say why in Checkpoint 1.
-
-Add `**Evidence gate (Jev)**: [noul]` to Checkpoint 1. If Jev returns an error string
-(`[Jev error: ...]`, or no OpenRouter key), skip the gate and note "Jev unavailable" — never block on it.
 
 ### Step 1.5: Gather Code Context (if applicable)
 
@@ -232,61 +212,34 @@ mcp__tachibot-mcp__openai_reason({
 **Decision criteria identified**: [list]
 **Leading option**: [the frontrunner with score]
 **Top risk**: [biggest concern and its mitigation]
-**Calibrated pick (Jev)**: [option] p=[prob], confidence [c], risk [level]
 ```
 
-### Step 3.5: Calibrated Pick (Jev)
+### Step 4: Final Resolution (gemini_judge + GPT second opinion)
 
-Give Jev the options enumerated in Thought 1, the weighted criteria and the **evidence only**.
-Its probabilities are an independent cross-check on the reasoning chain, not the verdict.
-
-**Blind rule: never put another model's ranking, scores, lean or verdict into Jev's `state`.**
-That includes Thought 2's scores, the chain's leading option, "X ranked first", and one-sided
-debate summaries. Jev echoes such hints: in the 2026-10-14 Argon council, a leaked
-"keep_argon_monitor ranked first" line produced p=0.99 for that option, while the same
-evidence sent blind gave it p=0.10 and picked route_by_task (0.37). An echoed pick makes the
-agreement rule meaningless. Arguments are evidence; conclusions are not.
-```
-mcp__tachibot-mcp__jev_decide({
-  state: {
-    question: "[query]",
-    criteria: "[weighted criteria from Thought 1]",
-    research: "[Phase 1 key findings + any measured data]",
-    arguments: "[Phase 2 strongest argument for EACH option, given equal space and in neutral order. No conclusions]"
-  },
-  questions: {
-    pick: {
-      type: "choice",
-      instructions: "Given the weighted criteria and evidence, which option should be chosen?",
-      criteria: { "[option_a]": "[one-line description]", "[option_b]": "...", "do_nothing": "Keep the status quo" }
-    },
-    risk: {
-      type: "score",
-      instructions: "How risky is the leading option for this situation?",
-      criteria: ["low", "medium", "high"]
-    }
-  }
-})
-```
-- Option keys: short snake_case, 2–6 options, always include `do_nothing` when Thought 1 did.
-  List them in **alphabetical order**, not in the chain's ranking order, and keep the one-line
-  descriptions neutral (e.g. never "recommended" or "safest").
-- Read `answers.pick.choice`, `answers.pick.probabilities`, `answers.pick.confidence`,
-  and `answers.risk.legend[argmax(answers.risk.probabilities)]`.
-- Record whether Jev's pick matches the chain's leading option (Thought 2/4). Pass both to Step 4.
-- Skip on error, same as Step 1.4.
-
-### Step 4: Final Resolution (gemini_judge)
+Two reasoning models judge, and both must explain themselves. Run the two calls **in parallel**
+with the same material. Gemini's resolution is the council's verdict; GPT's is an independent
+second opinion, never a replacement while Gemini answered.
 
 ```
 mcp__tachibot-mcp__gemini_judge({
   question: "[original query]",
-  perspectives: "COUNCIL RESOLUTION\n\n## Research (Phase 1)\n[summary]\n\n## Debate (Phase 2)\n[pro vs con summary]\n\n## Reasoning Chain (Phase 3)\n[criteria, scores, risks]\n\n## Calibrated Cross-check (Jev)\nPick: [option] p=[prob] (confidence [c]); risk: [level]; evidence sufficiency: [noul]. Agrees with chain: [yes/no]\n\n## Resolution Task\n1. Deliver a definitive recommendation\n2. Explain WHY this option wins (not just that it scores higher)\n3. List concrete implementation steps (first 3 actions)\n4. State what would change your recommendation\n5. Confidence: High/Medium/Low with justification",
+  perspectives: "COUNCIL RESOLUTION\n\n## Research (Phase 1)\n[summary]\n\n## Debate (Phase 2)\n[pro vs con summary]\n\n## Reasoning Chain (Phase 3)\n[criteria, scores, risks]\n\n## Resolution Task\n1. Deliver a definitive recommendation\n2. Explain WHY this option wins (not just that it scores higher)\n3. List concrete implementation steps (first 3 actions)\n4. State what would change your recommendation\n5. Confidence: High/Medium/Low with justification",
   mode: "resolve"
 })
 ```
 
-**If gemini_judge times out:**
+**Second opinion (always, in parallel with gemini_judge):**
+```
+mcp__tachibot-mcp__openai_reason({
+  query: "[original query]\n\nYou are the second judge of a council. From the material in the context, give YOUR OWN recommendation: 1) which option and why, 2) the strongest reason against it, 3) what would change your mind, 4) confidence High/Medium/Low with justification. Do not defer to any earlier ranking.",
+  mode: "analytical",
+  context: "[the same research, debate and reasoning-chain material given to gemini_judge. Do NOT include Gemini's resolution]"
+})
+```
+`openai_reason` runs the OpenAI flagship (GPT Astra; with auto on it follows the newest one).
+
+**If gemini_judge times out:** the GPT second opinion becomes the resolution. Label it
+"Resolved by GPT (Gemini judge unavailable)". If you did not run it yet:
 ```
 mcp__tachibot-mcp__openai_reason({
   query: "[same resolution prompt]",
@@ -297,18 +250,21 @@ mcp__tachibot-mcp__openai_reason({
 
 **If openai also fails:** Synthesize the resolution yourself using Phase 3 outputs. Label as "Claude synthesis (external resolvers timed out)."
 
-**Agreement rule (after resolution):** compare the resolver's recommendation with Jev's pick.
-- Same option and Jev p ≥ 0.6 → confidence may be High (if the evidence gate passed).
-- Same option, p < 0.6 → at most Medium.
-- Different option → at most Medium, and add a "Dissent" line naming Jev's pick and p.
-  If Jev's p ≥ 0.8 for the other option, re-ask the resolver once to address that option explicitly.
+**Agreement rule (after resolution):** compare Gemini's recommendation with GPT's.
+- Same option → confidence may be High.
+- Different option → at most Medium. Add a "Dissent" section with GPT's pick and its reasoning
+  in its own words, and re-ask `gemini_judge` once to address that option explicitly.
+- Only one judge answered → at most Medium, and say which one.
+
+Jev is not part of the council: it returns numbers without reasoning. A user who wants a typed
+gate can add `tool: jev_decide` to a workflow by hand (see `workflows/jev-gated-answer.yaml`).
 
 ### Step 5: Present Final Results
 
 ```
 ## Council Decision
 
-**Pipeline**: Research → Evidence gate → Debate → Reasoning Chain → Calibrated pick → Resolution
+**Pipeline**: Research → Debate → Reasoning Chain → Resolution (Gemini judge + GPT second opinion)
 **Models**: [all models that contributed]
 **Duration**: [approximate time]
 **Fallbacks used**: [none / list]
@@ -338,13 +294,12 @@ mcp__tachibot-mcp__openai_reason({
 - [Condition 1 that would flip the recommendation]
 - [Condition 2]
 
-### Calibration (Jev)
-- Evidence sufficiency: [noul]
-- Calibrated pick: [option] p=[prob], confidence [c] — [agrees / dissents]
-- Risk: [level]
+### Second Opinion (GPT)
+- Pick: [option] — [agrees / dissents]
+- Reasoning: [its core argument, 2-3 sentences]
 
 ### Confidence
-[High/Medium/Low] — [based on research quality + expert agreement + risk profile, capped by the agreement rule]
+[High/Medium/Low] — [based on research quality + expert agreement + risk profile, capped by the agreement rule between the two judges]
 
 ---
 Quick check: `/jury`. Standard analysis: `/judge`.
@@ -384,16 +339,11 @@ Tell the user: "Council verdict saved to devlog/sessions/[filename]"
 |------|-------|----------|
 | `nextThought` chain | 3-4 steps (grok → kimi → openai → gemini) | Skip timed-out steps |
 
-### Calibration Gates
-| Tool | Role | Fallback |
-|------|------|----------|
-| `jev_decide` (noul, after Phase 1) | Evidence sufficiency gate | Skip, note "Jev unavailable" |
-| `jev_decide` (choice + score, after Phase 3) | Calibrated pick + risk cross-check | Skip, confidence from resolver only |
-
 ### Resolution Phase
 | Tool | Role | Fallback |
 |------|------|----------|
-| `gemini_judge` (resolve mode) | Final resolution | openai_reason → Claude synthesis |
+| `gemini_judge` (resolve mode) | Final resolution (leads) | GPT second opinion becomes the resolution → Claude synthesis |
+| `openai_reason` (parallel) | Independent second opinion with reasoning | Skip, confidence at most Medium |
 
 ---
 
