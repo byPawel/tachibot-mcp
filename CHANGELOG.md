@@ -5,25 +5,15 @@ All notable changes to TachiBot MCP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.38.0] - 2026-12-13
 
 ### Added
 - **Every tool result names the models that answered.** A text result now ends with one plain line, `[models: gpt-6.3-astra]` (several ids, comma-separated, for panel tools such as `jury`), listing the models that really answered after auto selection and fallbacks, in the order they answered. It does not depend on `TACHIBOT_TRACE_UI`. A tool that made no model call has no such line.
-
-### Changed
-- **`/council` no longer uses Jev.** The two Jev gates gave a number with no reasoning. The resolution now comes from two reasoning judges that explain themselves: the Gemini judge leads and the OpenAI flagship gives an independent second opinion; a disagreement caps confidence at Medium and is shown as a dissent. `jev_decide` stays available as a tool and in workflows.
-
-### Added
 - **Opt-in auto: a role can follow its newer model without a release.** `tachibot config set auto.all on` (or `auto.<role-id> on`) lets every model role move to its successor once it passes the checks (parameters, context, output, not expiring) and one probe request: the OpenRouter roles, Jev, the two OpenAI roles, Gemini Pro and Grok. `tachibot models --qualify` probes now and shows what each role runs, with the price change. The pinned model stays the fallback: a failing successor is answered by the pin with a `[degraded: ...]` line, and 2 failures in a row hold the successor for 24 hours. Off by default. See [Following newer models automatically](docs/CONFIGURATION.md#following-newer-models-automatically-opt-in).
 - **Each provider is asked for its own models.** OpenAI, Google and xAI model lists are read from their own APIs with their own keys (cached 24 h in `provider-models.json`); xAI's prices come from xAI. OpenAI and Google publish no prices through their APIs, so those are read from OpenRouter's listing of the same model.
 - **No built-in price limit for auto.** What a newer model may cost is the user's setting: `tachibot config set auto.price_cap <multiple>` or `TACHI_AUTO_PRICE_CAP`; unset means no limit.
 - **The server probes auto candidates at start**, in the background after the listing refresh, only for roles with auto on. Off with `TACHI_MODEL_UPDATES=off`, `NO_UPDATE_CHECK=1` and under the provider lock.
 - **`tachibot models --probe` stores its result**, so a probe you ran by hand counts for auto.
-
-### Removed
-- **StepFun.** `stepfun_reason`, the `stepfun` juror and the `model.stepfun` role (`TACHI_MODEL_STEPFUN`) are gone: the pinned `stepfun/step-5-preview` left OpenRouter (404 "no provider serves this model", checked 2026-12-13). 66 tools. A `stepfun` entry left in `TACHI_JURY_DEFAULT` or `roles.jury` is reported as an unknown juror and the default panel runs.
-
-### Added
 - **A config file for roles.** `tachibot config` lists, gets, sets and resets which provider judges, which provider searches, the default jurors, the planner tier and the model behind each OpenRouter model family (Kimi, DeepSeek, GLM, MiniMax, StepFun, Qwen, Jev), plus the Gemini Pro and jury OpenAI models. Env vars (`TACHI_JUDGE`, `TACHI_SEARCH`, `TACHI_JURY_DEFAULT`, `TACHI_PLANNER_TIER`, `TACHI_GEMINI_PRO_MODEL`, `TACHI_JURY_OPENAI_MODEL`, `TACHI_MODEL_*`) still win over the file, and the file wins over the pinned default. The file never holds keys, endpoints or a transport or lock switch, and a key-shaped value is rejected. See [Roles and the config file](docs/CONFIGURATION.md#roles-and-the-config-file).
 - **Prompt presets.** `TACHI_PROMPT_SEARCH`, `TACHI_PROMPT_CODER` and `TACHI_PROMPT_SUBAGENT` (or `prompts.*` in the file) pick a named style for the search, coder and juror prompts. `tachibot config prompts <tool>` prints the prompt a tool would send.
 - **`tachibot models`.** Compares OpenRouter's public model listing with each pinned model and reports newer candidates and warnings. `--refresh`, `--json`, `--exit-code` (0 clean, 2 candidate or warning, 1 check failed) and `--probe <model-id>` (one small request with your OpenRouter key). It never changes a pin. A weekly `model-watch` workflow keeps one GitHub issue up to date from it.
@@ -34,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The trace view shows a runtime model or transport swap** (pin fallback, judge escalation, gateway to direct) as its own event.
 
 ### Changed
+- **`/council` no longer uses Jev.** The two Jev gates gave a number with no reasoning. The resolution now comes from two reasoning judges that explain themselves: the Gemini judge leads and the OpenAI flagship gives an independent second opinion; a disagreement caps confidence at Medium and is shown as a dissent. `jev_decide` stays available as a tool and in workflows.
 - **Panel tools register by capability, not by key presence.** `jury` needs a judge (Gemini or OpenAI) and at least 2 reachable jurors. `diff_review` and `plan_critique` need a judge and at least 1 reachable reviewer.
   - Gemini-only installs no longer list `jury`, `diff_review` or `plan_critique`. They were listed before and failed when called.
   - Gemini plus a single juror (for example Grok alone, or a local model alone) no longer lists `jury`. It ran with one juror before. An OpenRouter key is enough on its own, because it offers many jurors.
@@ -46,6 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **System prompts no longer name a model.** They describe the task, not "you are model X".
 - **The `tachibot` command-line tools read the server's `.env`** and honour a provider lock set there, so `tachibot models` makes no request under the lock.
 - Under the provider lock a local model counts as reachable only when `LOCAL_LLM_BASE_URL` is a loopback address.
+
+### Removed
+- **StepFun.** `stepfun_reason`, the `stepfun` juror and the `model.stepfun` role (`TACHI_MODEL_STEPFUN`) are gone: the pinned `stepfun/step-5-preview` left OpenRouter (404 "no provider serves this model", checked 2026-12-13). 66 tools. A `stepfun` entry left in `TACHI_JURY_DEFAULT` or `roles.jury` is reported as an unknown juror and the default panel runs.
 
 ### Fixed
 - **Scout's provider choice ignored the provider lock** when it checked which keys were present. It now uses the same lock-aware check as everything else.
