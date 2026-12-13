@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Every tool result names the models that answered.** A text result now ends with one plain line, `[models: gpt-6.3-astra]` (several ids, comma-separated, for panel tools such as `jury`), listing the models that really answered after auto selection and fallbacks, in the order they answered. It does not depend on `TACHIBOT_TRACE_UI`. A tool that made no model call has no such line.
+
 ### Changed
 - **`/council` no longer uses Jev.** The two Jev gates gave a number with no reasoning. The resolution now comes from two reasoning judges that explain themselves: the Gemini judge leads and the OpenAI flagship gives an independent second opinion; a disagreement caps confidence at Medium and is shown as a dissent. `jev_decide` stays available as a tool and in workflows.
 

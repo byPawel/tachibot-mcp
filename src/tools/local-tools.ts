@@ -21,6 +21,7 @@
  * NOTE: dotenv is loaded in server.ts before any imports — just read process.env.
  */
 
+import { recordAnsweringModel } from "../utils/trace-bus.js";
 import { z } from "zod";
 import { getLocalLLMBaseUrl, getLocalLLMModel, getLocalLLMApiKey } from "../utils/api-keys.js";
 import { defineModelTool } from "./factory/define-model-tool.js";
@@ -114,6 +115,7 @@ export async function callLocal(messages: LocalMessage[], opts: CallLocalOpts = 
     if (typeof content !== "string") {
       throw new LocalLLMError(`Local LLM returned an invalid response shape from ${baseUrl}`);
     }
+    recordAnsweringModel(typeof data?.model === "string" ? data.model : undefined);
     return content;
   } catch (error) {
     if (error instanceof LocalLLMError) throw error;

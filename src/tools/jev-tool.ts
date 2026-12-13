@@ -12,6 +12,7 @@ import { defineModelTool } from "./factory/define-model-tool.js";
 import { getOpenRouterApiKey } from "../utils/api-keys.js";
 import { resolveRole } from "../config/roles.js";
 import { withAutoCandidate } from "../models/auto-call.js";
+import { recordAnsweringModel } from "../utils/trace-bus.js";
 
 export const JEV_API_URL = "https://openrouter.ai/api/v1/systemone";
 /** Active Jev model: TACHI_MODEL_JEV / config role override, else the pin. Used by the tool and the workflow mapper. */
@@ -109,6 +110,7 @@ async function sendJevRequest(body: Record<string, unknown>, apiKey: string): Pr
     }
     const data = (await response.json()) as any;
     if (!data?.answers) return `[Jev error: response had no answers - ${JSON.stringify(data).slice(0, 500)}]`;
+    recordAnsweringModel(typeof data?.model === "string" ? data.model : String(body.model));
     return JSON.stringify({ model: data.model, answers: data.answers, usage: data.usage }, null, 2);
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") {
