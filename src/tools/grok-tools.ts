@@ -3,7 +3,6 @@
  * Provides Grok 4 reasoning and code analysis capabilities
  */
 
-import { isProviderFailure } from "../utils/provider-failure.js";
 import { withAutoCandidate } from "../models/auto-call.js";
 import { z } from "zod";
 import { reasoningTimeoutMs } from '../config/timeout-config.js';
@@ -85,6 +84,9 @@ export enum GrokModel {
  *   - 'llm-orchestration': Medium for LLM-to-LLM calls
  */
 /** Traced entry point — one span per call in the trace view (pass-through when TACHIBOT_TRACE_UI is off). */
+/** The markers callGrok itself returns for a failed or empty attempt (an answer that merely starts with "[" is not one). */
+const GROK_FAILURE = /^\s*(\[Grok (error|timeout|API key)\b|\[Grok \S+ performed deep reasoning|\[degraded: |No response from Grok)/;
+
 export function callGrok(...args: Parameters<typeof callGrokImpl>): Promise<string> {
   const [messages, requested, ...rest] = args;
   // Opt-in auto: a probed successor of the pinned flagship goes first, the pin next.
@@ -196,7 +198,7 @@ async function callGrokImpl(
         console.error(`Grok 4 used ${data.usage.completion_tokens_details.reasoning_tokens} reasoning tokens with no output. Retrying with ${GrokModel.GROK_4_3}...`);
         // Messages already validated - use same context for retry
         const retry = await callGrok(validatedMessages, GrokModel.GROK_4_3, temperature, maxTokens, false, validationContext);
-        return model === GrokModel.GROK_4_3 || isProviderFailure(retry) || /^\[Grok \S+ performed deep reasoning/.test(retry) ? retry : degradedBanner(model, GrokModel.GROK_4_3, 'no visible output') + retry;
+        return model === GrokModel.GROK_4_3 || GROK_FAILURE.test(retry) ? retry : degradedBanner(model, GrokModel.GROK_4_3, 'no visible output') + retry;
       }
       return `[Grok ${model} performed deep reasoning with ${data.usage.completion_tokens_details.reasoning_tokens} tokens]`;
     }
@@ -211,7 +213,7 @@ async function callGrokImpl(
     if (/^grok-4\.[5-9]/.test(model) && errMsg.includes('not available in your region') && modelFallbackEnabled()) {
       console.error(`[Grok] ${model} region-blocked, falling back to grok-4.3`);
       const fb = await callGrok(validatedMessages, GrokModel.GROK_4_3, temperature, maxTokens, forceVisibleOutput, validationContext, reasoningEffort);
-      return fb.startsWith('[Grok') ? fb : degradedBanner(model, GrokModel.GROK_4_3, 'not available in your region') + fb;
+      return GROK_FAILURE.test(fb) ? fb : degradedBanner(model, GrokModel.GROK_4_3, 'not available in your region') + fb;
     }
     return `[Grok error: ${errMsg}]`;
   }

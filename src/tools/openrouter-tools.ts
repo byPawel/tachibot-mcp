@@ -200,15 +200,20 @@ export function callOpenRouter(...args: Parameters<typeof callOpenRouterImpl>): 
   // The candidate answered itself (no pin hop, no error): its failure count starts over.
   const candidate = autoCandidate;
   return run.then(async (result) => {
-    if (!isProviderFailure(result)) {
+    const blank = result.trim().length === 0;
+    if (!isProviderFailure(result) && !blank) {
       if (!result.startsWith("[degraded:")) recordAutoSuccess(candidate);
       return result;
     }
-    // Failures the in-call pin hop does not cover (empty completion, a budget spent on
-    // reasoning, a network error): the candidate still failed, so count it and ask the pin.
-    // Skipped when the hop already ran, for billing failures, and with fallback off.
-    if (result.includes(`fallback ${model} failed too`) || isBillingFailure(result) || !modelFallbackEnabled()) return result;
-    const reason = describeFailure(result);
+    // Only the failures the in-call pin hop cannot see: a blank or missing completion, a budget
+    // spent on reasoning, a network error. An HTTP error was already classified there (400/401
+    // are the request's or the key's fault, not the candidate's): it is returned as it is.
+    const uncovered = blank
+      || /^\s*No response from OpenRouter/.test(result)
+      || /^\[OpenRouter incomplete:/.test(result)
+      || (/^\[OpenRouter error: /.test(result) && !/OpenRouter API error|failed too/.test(result));
+    if (!uncovered || isBillingFailure(result) || !modelFallbackEnabled()) return result;
+    const reason = blank ? "empty answer" : describeFailure(result);
     if (recordAutoFailure(candidate, reason)) {
       console.error(`[tachibot] auto: ${candidate} is held after repeated failures; ${model} runs until a fresh probe succeeds`);
     }

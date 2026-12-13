@@ -131,3 +131,48 @@ test("probes need a real answer: an empty completion, a wrong suffix or an echoe
   expect((await probeJevModel("typesafe/jev-9", { key, fetchImpl: reply({ model: "typesafe/jev-9", answers: {} }) })).ok).toBe(false);
   expect((await probeJevModel("typesafe/jev-9", { key, fetchImpl: reply({ model: "typesafe/jev-9", answers: { ok: { noul: 0.9 } } }) })).ok).toBe(true);
 });
+
+test("a 400 or 401 from the candidate is the request's or the key's fault: no pin retry, no failure counted", async () => {
+  for (const status of [400, 401]) {
+    mockStatuses(status);
+    const out = await callOpenRouter(msgs, OpenRouterModel.GLM_5_3, 0.3, 8000);
+    expect(bodies.map((b) => b.model)).toEqual(["z-ai/glm-5.4"]);
+    expect(out).toContain("[OpenRouter error");
+  }
+  expect(readAutoState(stateFile).failures["z-ai/glm-5.4"]).toBeUndefined();
+});
+
+test("a blank or missing completion, or a network error, from the candidate: counted, the pin answers under a banner", async () => {
+  const replies: Array<() => any> = [
+    () => ({ ok: true, status: 200, statusText: "OK", json: async () => ({ choices: [{ message: { content: "   " }, finish_reason: "stop" }] }), text: async () => "" }),
+    () => ({ ok: true, status: 200, statusText: "OK", json: async () => ({ choices: [] }), text: async () => "" }),
+    () => { throw new TypeError("fetch failed"); },
+  ];
+  let n = 0;
+  for (const first of replies) {
+    bodies = [];
+    let i = 0;
+    global.fetch = jest.fn(async (_u: any, init?: any) => {
+      bodies.push(JSON.parse(init?.body ?? "{}"));
+      if (i++ === 0) return first();
+      return { ok: true, status: 200, statusText: "OK", json: async () => ({ choices: [{ message: { content: "pinned answer" }, finish_reason: "stop" }] }), text: async () => "" };
+    }) as any;
+    const out = await callOpenRouter(msgs, OpenRouterModel.GLM_5_3, 0.3, 8000);
+    n++;
+    if (n <= 2) {
+      expect(bodies.map((b) => b.model)).toEqual(["z-ai/glm-5.4", "z-ai/glm-5.3"]);
+      expect(out).toMatch(/^\[degraded: z-ai\/glm-5\.4 unavailable — .*answered by z-ai\/glm-5\.3\]\n\npinned answer$/);
+    } else {
+      expect(bodies.map((b) => b.model)).toEqual(["z-ai/glm-5.3"]); // held after two failures
+    }
+  }
+  expect(readAutoState(stateFile).failures["z-ai/glm-5.4"]).toMatchObject({ count: 2 });
+});
+
+test("a key echoed inside the model field, even glued to other text, is not printed or stored", async () => {
+  const { probeOpenRouterModel } = await import("../../src/models/auto-probe.js");
+  const key = "sk-or-v1-0123456789abcdef";
+  const r = await probeOpenRouterModel("a/b", { key, fetchImpl: (jest.fn(async () => ({ ok: true, status: 200, json: async () => ({ model: `echo_${key}`, choices: [{ message: { content: "OK" } }] }) })) as any) });
+  expect(r.ok).toBe(false);
+  expect(JSON.stringify(r)).not.toContain("0123456789abcdef");
+});

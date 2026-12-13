@@ -32,6 +32,8 @@ export function autoCandidateForPin(model: string, provider: RoleProvider, env: 
 /** Answers that are not provider failures by shape but carry no content. */
 const EMPTY_ANSWER = /^\s*\[(Gemini used thinking tokens|Grok \S+ performed deep reasoning)/;
 
+const isNoAnswer = (text: string): boolean => isProviderFailure(text) || EMPTY_ANSWER.test(text) || text.trim().length === 0;
+
 const BANNER = /^\[degraded: [^\]]*answered by ([^\]\s]+)\]\n\n/;
 const firstLine = (s: string): string => s.trim().split("\n")[0].slice(0, 300);
 
@@ -51,7 +53,7 @@ export async function withAutoCandidate(
   if (!candidate) return call(model);
   // The candidate answers itself or fails: no provider-internal model swap under it.
   const first = await withoutModelSwaps(() => call(candidate));
-  const failed = isProviderFailure(first) || EMPTY_ANSWER.test(first);
+  const failed = isNoAnswer(first);
   if (!failed && !BANNER.test(first)) {
     recordAutoSuccess(candidate);
     return first;
@@ -64,8 +66,8 @@ export async function withAutoCandidate(
   }
   console.error(`[tachibot] auto: ${candidate} failed (${reason}), falling back to pinned ${model}`);
   const pinned = await call(model);
-  if (isProviderFailure(pinned) || EMPTY_ANSWER.test(pinned)) {
-    return `[${provider} error: ${candidate} failed (${firstLine(first)}); pinned ${model} failed too (${firstLine(pinned)})]`;
+  if (isNoAnswer(pinned)) {
+    return `[${provider} error: ${candidate} failed (${firstLine(first)}); pinned ${model} failed too (${firstLine(pinned) || "empty answer"})]`;
   }
   if (opts.banner === false) return pinned;
   // The pin may itself have degraded: keep the model that actually answered.
