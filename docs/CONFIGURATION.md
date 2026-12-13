@@ -665,7 +665,7 @@ The server reads the file at the start of each tool call, so a change applies to
 |---------|---------|----------------|-------------------------------|
 | `judge` | `TACHI_JUDGE` | `gemini`, `openai` | `gemini` |
 | `search` | `TACHI_SEARCH` (legacy: `DEFAULT_SEARCH_PROVIDER`) | `perplexity`, `grok`, `openai`, `gemini` | unset: each tool keeps its own order |
-| `jury` | `TACHI_JURY_DEFAULT` | comma list of `grok`, `openai`, `qwen`, `qwen_reason`, `kimi`, `perplexity`, `minimax`, `deepseek`, `glm`, `stepfun`, `local` | `grok,deepseek,kimi,openai` |
+| `jury` | `TACHI_JURY_DEFAULT` | comma list of `grok`, `openai`, `qwen`, `qwen_reason`, `kimi`, `perplexity`, `minimax`, `deepseek`, `glm`, `local` | `grok,deepseek,kimi,openai` |
 | `planner` | `TACHI_PLANNER_TIER` | `quality`, `standard` | `quality` |
 | `model.gemini_pro` | `TACHI_GEMINI_PRO_MODEL` | a model id | `gemini-4-carbon` |
 | `model.jury_openai` | `TACHI_JURY_OPENAI_MODEL` | a model id | `gpt-6.2-sol` |
@@ -674,7 +674,6 @@ The server reads the file at the start of each tool call, so a change applies to
 | `model.deepseek` | `TACHI_MODEL_DEEPSEEK` | a model id | `deepseek/deepseek-v4-pro` |
 | `model.glm` | `TACHI_MODEL_GLM` | a model id | `z-ai/glm-5.3` |
 | `model.minimax` | `TACHI_MODEL_MINIMAX` | a model id | `minimax/minimax-m3` |
-| `model.stepfun` | `TACHI_MODEL_STEPFUN` | a model id | `stepfun/step-5-preview` |
 | `model.qwen_max` | `TACHI_MODEL_QWEN_MAX` | a model id | `qwen/qwen3.8-max-0902` |
 | `model.qwen_coder` | `TACHI_MODEL_QWEN_CODER` | a model id | `qwen/qwen3-coder-next` |
 | `model.openai_flagship` | none (watch only) | cannot be set | `gpt-6.2-astra` |
@@ -689,7 +688,7 @@ Notes:
 
 ### When a model you set does not answer
 
-For the OpenRouter chat model roles (Kimi, DeepSeek, GLM, MiniMax, StepFun, Qwen), a model id that fails to answer falls back once to the pinned model. The answer then starts with a `[degraded: ...]` line that names both models. Gemini Pro, the jury OpenAI model and Jev have no such fallback: they fail visibly. Billing failures (402, out of credits) never fall back. `TACHI_MODEL_FALLBACK=off` turns every model swap off.
+For the OpenRouter chat model roles (Kimi, DeepSeek, GLM, MiniMax, Qwen), a model id that fails to answer falls back once to the pinned model. The answer then starts with a `[degraded: ...]` line that names both models. Gemini Pro, the jury OpenAI model and Jev have no such fallback: they fail visibly. Billing failures (402, out of credits) never fall back. `TACHI_MODEL_FALLBACK=off` turns every model swap off.
 
 ### Panel tools register by capability
 

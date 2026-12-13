@@ -1056,7 +1056,7 @@
           "type": "string"
         },
         "jurors": {
-          "description": "Comma-separated juror models (default: grok,deepseek,kimi,openai). Available: grok, openai, qwen, qwen_reason, kimi, perplexity, minimax, deepseek, glm, stepfun, local (free offline — uses LOCAL_LLM_MODEL via Ollama/LM Studio; 'hermes' accepted as legacy alias)",
+          "description": "Comma-separated juror models (default: grok,deepseek,kimi,openai). Available: grok, openai, qwen, qwen_reason, kimi, perplexity, minimax, deepseek, glm, local (free offline — uses LOCAL_LLM_MODEL via Ollama/LM Studio; 'hermes' accepted as legacy alias)",
           "type": "string"
         },
         "mode": {
@@ -2536,40 +2536,6 @@
       "type": "object"
     },
     "name": "spec_writer"
-  },
-  {
-    "description": "Deep reasoning at low cost (StepFun). Use when you want a reasoning second opinion cheaply, or as a jury member for lab diversity. Put your PROBLEM in the 'problem' parameter.",
-    "inputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "additionalProperties": false,
-      "properties": {
-        "approach": {
-          "default": "analytical",
-          "description": "Reasoning approach (e.g., analytical, mathematical, step-by-step)",
-          "type": "string"
-        },
-        "context": {
-          "description": "Additional context for the reasoning task",
-          "type": "string"
-        },
-        "files": {
-          "description": "File paths to read as code context. Supports line ranges: 'src/foo.ts:100-200'. Model sees ACTUAL CODE.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "problem": {
-          "description": "The problem to reason about (REQUIRED - put your question here)",
-          "type": "string"
-        }
-      },
-      "required": [
-        "problem"
-      ],
-      "type": "object"
-    },
-    "name": "stepfun_reason"
   },
   {
     "annotations": {

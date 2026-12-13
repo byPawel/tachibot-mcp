@@ -1,7 +1,7 @@
 import { ProfileConfig } from './types.js';
 
 export const codeFocusProfile: ProfileConfig = {
-  description: "Code-heavy work with debugging and analysis (44 tools)",
+  description: "Code-heavy work with debugging and analysis (43 tools)",
   tools: {
     think: true,
     focus: true,
@@ -47,7 +47,6 @@ export const codeFocusProfile: ProfileConfig = {
     deepseek_reason: true,     // Frontier reasoning for hard logic
     deepseek_algo: true,       // Algorithmic review - top AIME/CodeElo
     glm_reason: true,          // Agentic SWE reasoning
-    stepfun_reason: true,      // Efficient reasoning for code logic
     local_query: true,
     workflow: true,
     list_workflows: true,

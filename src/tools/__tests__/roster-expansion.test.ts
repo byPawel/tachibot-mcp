@@ -1,21 +1,19 @@
 import { OpenRouterModel } from "../openrouter-tools";
 
-describe("roster expansion: StepFun models", () => {
-  it("registers the verified slugs", () => {
-    expect(OpenRouterModel.STEPFUN_5_PREVIEW).toBe("stepfun/step-5-preview");
-    expect(OpenRouterModel.STEPFUN_3_7).toBe("stepfun/step-3.7-flash");
-    expect(OpenRouterModel.STEPFUN_3_5).toBe("stepfun/step-3.5-flash");
-    // ERNIE left OpenRouter on 2026-10-08 — the slug must not come back
+describe("roster: retired providers stay out", () => {
+  it("has no ERNIE or StepFun slug", () => {
+    // ERNIE left OpenRouter on 2026-10-08; StepFun was removed on 2026-12-13
     expect((OpenRouterModel as Record<string, string>).ERNIE_4_5_VL).toBeUndefined();
+    expect(Object.values(OpenRouterModel).some((id) => id.startsWith("stepfun/"))).toBe(false);
   });
 });
 
 import { getOpenRouterModelTimeout } from "../../config/timeout-config";
 
 describe("roster expansion: timeouts", () => {
-  it("gives StepFun the extended 600s ceiling", () => {
-    expect(getOpenRouterModelTimeout("stepfun/step-3.7-flash")).toBe(600000);
-    expect(getOpenRouterModelTimeout("stepfun/step-5-preview")).toBe(600000);
+  it("gives reasoning providers the extended 600s ceiling", () => {
+    expect(getOpenRouterModelTimeout("z-ai/glm-5.3")).toBe(600000);
+    expect(getOpenRouterModelTimeout("deepseek/deepseek-v4-pro")).toBe(600000);
   });
   it("leaves non-reasoning models at the 180s default", () => {
     expect(getOpenRouterModelTimeout("qwen/qwen3-coder-next")).toBe(180000);
@@ -23,14 +21,10 @@ describe("roster expansion: timeouts", () => {
 });
 
 import * as openrouterTools from "../openrouter-tools";
-const { stepfunReasonTool } = openrouterTools;
-
-describe("roster expansion: new tools", () => {
-  it("exposes stepfun_reason; ernie_reason is gone", () => {
-    expect(stepfunReasonTool.name).toBe("stepfun_reason");
+describe("roster: removed tools", () => {
+  it("ernie_reason and stepfun_reason are gone", () => {
     expect((openrouterTools as Record<string, unknown>).ernieReasonTool).toBeUndefined();
-    // parameters schema accepts a problem string
-    expect(stepfunReasonTool.parameters.safeParse({ problem: "x" }).success).toBe(true);
+    expect((openrouterTools as Record<string, unknown>).stepfunReasonTool).toBeUndefined();
   });
 });
 
@@ -39,7 +33,8 @@ import { JUROR_REGISTRY } from "../jury-tool";
 describe("roster expansion: jurors", () => {
   it("adds deepseek + glm jurors with label/role/call", () => {
     expect(JUROR_REGISTRY["ernie"]).toBeUndefined();
-    for (const k of ["deepseek", "glm", "stepfun"]) {
+    expect(JUROR_REGISTRY["stepfun"]).toBeUndefined();
+    for (const k of ["deepseek", "glm"]) {
       expect(JUROR_REGISTRY[k]).toBeDefined();
       expect(typeof JUROR_REGISTRY[k].label).toBe("string");
       expect(JUROR_REGISTRY[k].label.length).toBeGreaterThan(0);

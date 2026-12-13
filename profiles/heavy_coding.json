@@ -1,5 +1,5 @@
 {
-  "description": "Heavy coding with all reasoning & code tools (60 tools)",
+  "description": "Heavy coding with all reasoning & code tools (59 tools)",
   "tools": {
     "think": true,
     "focus": true,
@@ -45,7 +45,6 @@
     "deepseek_reason": true,
     "deepseek_algo": true,
     "glm_reason": true,
-    "stepfun_reason": true,
     "local_query": true,
     "workflow": true,
     "list_workflows": true,

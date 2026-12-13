@@ -1,5 +1,5 @@
 {
-  "description": "Research-focused with Grok search + all Perplexity + brainstorming (37 tools)",
+  "description": "Research-focused with Grok search + all Perplexity + brainstorming (36 tools)",
   "tools": {
     "think": true,
     "focus": true,
@@ -45,7 +45,6 @@
     "deepseek_reason": true,
     "deepseek_algo": false,
     "glm_reason": true,
-    "stepfun_reason": true,
     "local_query": false,
     "workflow": true,
     "list_workflows": false,

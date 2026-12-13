@@ -15,7 +15,6 @@ export const PINS = {
   deepseek: "deepseek/deepseek-v4-pro",
   glm: "z-ai/glm-5.3",
   minimax: "minimax/minimax-m3",
-  stepfun: "stepfun/step-5-preview",
   qwenMax: "qwen/qwen3.8-max-0902",
   qwenCoder: "qwen/qwen3-coder-next",
 } as const;

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+- **StepFun.** `stepfun_reason`, the `stepfun` juror and the `model.stepfun` role (`TACHI_MODEL_STEPFUN`) are gone: the pinned `stepfun/step-5-preview` left OpenRouter (404 "no provider serves this model", checked 2026-12-13). 66 tools. A `stepfun` entry left in `TACHI_JURY_DEFAULT` or `roles.jury` is reported as an unknown juror and the default panel runs.
+
 ### Added
 - **A config file for roles.** `tachibot config` lists, gets, sets and resets which provider judges, which provider searches, the default jurors, the planner tier and the model behind each OpenRouter model family (Kimi, DeepSeek, GLM, MiniMax, StepFun, Qwen, Jev), plus the Gemini Pro and jury OpenAI models. Env vars (`TACHI_JUDGE`, `TACHI_SEARCH`, `TACHI_JURY_DEFAULT`, `TACHI_PLANNER_TIER`, `TACHI_GEMINI_PRO_MODEL`, `TACHI_JURY_OPENAI_MODEL`, `TACHI_MODEL_*`) still win over the file, and the file wins over the pinned default. The file never holds keys, endpoints or a transport or lock switch, and a key-shaped value is rejected. See [Roles and the config file](docs/CONFIGURATION.md#roles-and-the-config-file).
 - **Prompt presets.** `TACHI_PROMPT_SEARCH`, `TACHI_PROMPT_CODER` and `TACHI_PROMPT_SUBAGENT` (or `prompts.*` in the file) pick a named style for the search, coder and juror prompts. `tachibot config prompts <tool>` prints the prompt a tool would send.

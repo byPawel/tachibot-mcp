@@ -1,7 +1,7 @@
 import { ProfileConfig } from './types.js';
 
 export const researchPowerProfile: ProfileConfig = {
-  description: "Research-focused with Grok search + all Perplexity + brainstorming (37 tools)",
+  description: "Research-focused with Grok search + all Perplexity + brainstorming (36 tools)",
   tools: {
     think: true,
     focus: true,
@@ -47,7 +47,6 @@ export const researchPowerProfile: ProfileConfig = {
     deepseek_reason: true,     // Frontier reasoning for research synthesis
     deepseek_algo: false,      // Algo review not needed for research
     glm_reason: true,          // Agentic reasoning for research workflows
-    stepfun_reason: true,      // Efficient reasoning for research
     local_query: false,        // Research leans on cloud/search, not local
     workflow: true,
     list_workflows: false,

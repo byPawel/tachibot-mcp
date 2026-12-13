@@ -160,7 +160,7 @@ export async function getAllTools(
     tools.push(planCritiqueTool as unknown as RegistryTool);
   }
 
-  // 5) OpenRouter (Qwen/QwQ/Kimi/MiniMax/DeepSeek/GLM/StepFun) + planner
+  // 5) OpenRouter (Qwen/QwQ/Kimi/MiniMax/DeepSeek/GLM) + planner
   //    tools — gated on OpenRouter.
   if (!locked && isOpenRouterAvailable()) {
     const {
@@ -178,7 +178,6 @@ export async function getAllTools(
       deepseekReasonTool,
       deepseekAlgoTool,
       glmReasonTool,
-      stepfunReasonTool,
     } = await import("./openrouter-tools.js");
 
     tools.push(
@@ -197,7 +196,6 @@ export async function getAllTools(
         deepseekReasonTool, // DeepSeek V4 Pro — frontier reasoning/math (open-weight)
         deepseekAlgoTool, // DeepSeek V4 Pro — algorithmic code review (top AIME/CodeElo)
         glmReasonTool, // Zhipu GLM-5.1 — agentic reasoning (SWE-Bench Pro leader)
-        stepfunReasonTool, // StepFun Step 5 Preview — efficient reasoning
       ] as unknown as RegistryTool[]),
     );
 

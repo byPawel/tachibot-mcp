@@ -25,11 +25,11 @@ Counts below are generated from `src/profiles/*.ts` via `npm run build:profiles`
 | Profile | Tools | Description |
 |---------|-------|-------------|
 | `minimal` | 14 | Minimal essential tools for basic tasks |
-| `research_power` | 37 | Research-focused with Grok search + all Perplexity + brainstorming |
+| `research_power` | 36 | Research-focused with Grok search + all Perplexity + brainstorming |
 | `code_focus` | 43 | Code-heavy work with debugging and analysis |
-| `balanced` | 56 | Balanced set for general use |
+| `balanced` | 55 | Balanced set for general use |
 | `heavy_coding` | 59 | Heavy coding with all reasoning & code tools |
-| `full` | 67 | **Default profile** — every tool enabled |
+| `full` | 66 | **Default profile** — every tool enabled |
 
 ---
 
@@ -50,14 +50,14 @@ Minimal essential tools for basic tasks.
 
 ---
 
-### 2. `research_power` (37 tools)
+### 2. `research_power` (36 tools)
 
 Research-focused with Grok search + all Perplexity + brainstorming + the full reasoning/planning suite.
 
 **Tools:**
 - Meta: `think`, `focus`, `tachi`, `doctor`, `nextThought`, `usage_stats`
 - Research: `perplexity_ask`, `perplexity_reason`, `grok_search`, `grok_search_lite`, `openai_search`, `gemini_search`
-- Reasoning: `grok_reason`, `qwq_reason`, `qwen_reason`, `kimi_thinking`, `kimi_decompose`, `deepseek_reason`, `glm_reason`, `stepfun_reason`
+- Reasoning: `grok_reason`, `qwq_reason`, `qwen_reason`, `kimi_thinking`, `kimi_decompose`, `deepseek_reason`, `glm_reason`
 - Judgment: `gemini_judge`, `jury`
 - Creative: `openai_brainstorm`, `gemini_brainstorm`
 - Code: `qwen_coder`, `kimi_code`, `kimi_long_context`, `minimax_agent`
@@ -74,14 +74,14 @@ Research-focused with Grok search + all Perplexity + brainstorming + the full re
 
 ---
 
-### 3. `code_focus` (44 tools)
+### 3. `code_focus` (43 tools)
 
 Code-heavy work with debugging and analysis.
 
 **Tools:**
 - Meta: `think`, `focus`, `tachi`, `doctor`, `nextThought`, `usage_stats`
 - Research: `perplexity_ask`
-- Reasoning: `grok_reason`, `qwq_reason`, `kimi_thinking`, `kimi_decompose`, `deepseek_reason`, `glm_reason`, `stepfun_reason`
+- Reasoning: `grok_reason`, `qwq_reason`, `kimi_thinking`, `kimi_decompose`, `deepseek_reason`, `glm_reason`
 - Code: `grok_code`, `grok_debug`, `openai_code_review`, `gemini_analyze_code`, `qwen_coder`, `qwen_algo`, `kimi_code`, `kimi_long_context`, `minimax_code`, `deepseek_algo`, `debug_triage`
 - Creative: `gemini_brainstorm`
 - Local: `local_query`
@@ -94,14 +94,14 @@ Code-heavy work with debugging and analysis.
 
 ---
 
-### 4. `balanced` (56 tools)
+### 4. `balanced` (55 tools)
 
 Balanced set for general use — nearly everything except the deepest niche reasoning/creative extras.
 
 **Tools:**
 - Meta: `think`, `focus`, `tachi`, `doctor`, `nextThought`, `usage_stats`
 - Research: `perplexity_ask`, `perplexity_reason`, `grok_search`, `grok_search_lite`, `openai_search`, `gemini_search`
-- Reasoning: `grok_reason`, `qwq_reason`, `qwen_reason`, `kimi_thinking`, `kimi_decompose`, `deepseek_reason`, `glm_reason`, `stepfun_reason`
+- Reasoning: `grok_reason`, `qwq_reason`, `qwen_reason`, `kimi_thinking`, `kimi_decompose`, `deepseek_reason`, `glm_reason`
 - Code: `grok_code`, `qwen_coder`, `qwen_algo`, `kimi_code`, `kimi_long_context`, `minimax_code`, `minimax_agent`, `deepseek_algo`, `debug_triage`
 - Judgment: `gemini_judge`, `jury`
 - Creative: `openai_brainstorm`, `gemini_brainstorm`
@@ -117,14 +117,14 @@ Balanced set for general use — nearly everything except the deepest niche reas
 
 ---
 
-### 5. `heavy_coding` (60 tools)
+### 5. `heavy_coding` (59 tools)
 
 Heavy coding with the full reasoning & code toolset, minus the general workflow-management tools.
 
 **Tools:**
 - Meta: `think`, `focus`, `tachi`, `doctor`, `nextThought`, `usage_stats`
 - Research: `perplexity_ask`, `perplexity_reason`, `grok_search`, `grok_search_lite`, `openai_search`, `gemini_search`
-- Reasoning: `grok_reason`, `openai_reason`, `qwq_reason`, `qwen_reason`, `kimi_thinking`, `kimi_decompose`, `deepseek_reason`, `glm_reason`, `stepfun_reason`
+- Reasoning: `grok_reason`, `openai_reason`, `qwq_reason`, `qwen_reason`, `kimi_thinking`, `kimi_decompose`, `deepseek_reason`, `glm_reason`
 - Code: `grok_code`, `grok_debug`, `grok_architect`, `openai_code_review`, `openai_explain`, `gemini_analyze_code`, `qwen_coder`, `qwen_algo`, `kimi_code`, `kimi_long_context`, `minimax_code`, `minimax_agent`, `deepseek_algo`, `debug_triage`
 - Judgment: `gemini_judge`, `jury`
 - Creative: `grok_brainstorm`, `openai_brainstorm`, `gemini_brainstorm`
@@ -141,7 +141,7 @@ Heavy coding with the full reasoning & code toolset, minus the general workflow-
 
 ---
 
-### 6. `full` (67 tools) — default
+### 6. `full` (66 tools) — default
 
 All tools enabled for maximum capability. This is the profile set in `tools.config.json`'s `activeProfile` by default.
 
@@ -149,7 +149,7 @@ All tools enabled for maximum capability. This is the profile set in `tools.conf
 
 **Best for:** Maximum flexibility, specialized tasks, demonstrations.
 
-**Note:** tools still self-gate on API keys — with no `OPENROUTER_API_KEY`, the Qwen/Kimi/MiniMax/DeepSeek/GLM/StepFun tools won't register even under `full`. Run `doctor` to see exactly what's active.
+**Note:** tools still self-gate on API keys — with no `OPENROUTER_API_KEY`, the Qwen/Kimi/MiniMax/DeepSeek/GLM tools won't register even under `full`. Run `doctor` to see exactly what's active.
 
 ---
 
@@ -216,7 +216,7 @@ Priority: `ENV vars` > `customProfile` > `activeProfile` > default (enabled).
 ### Tool still appears / still hidden
 1. Confirm the tool is `true`/`false` in the active profile (`profiles/<name>.json` after a build, or `src/profiles/<name>.ts` in source).
 2. Check for an `ENABLE_TOOL_*` / `DISABLE_TOOL_*` environment override.
-3. Confirm the tool's provider API key is set — some tools (Qwen/Kimi/MiniMax/DeepSeek/GLM/StepFun) need `OPENROUTER_API_KEY` regardless of profile.
+3. Confirm the tool's provider API key is set — some tools (Qwen/Kimi/MiniMax/DeepSeek/GLM) need `OPENROUTER_API_KEY` regardless of profile.
 
 ### Custom profile not working
 1. Set `"enabled": true` in `customProfile`.

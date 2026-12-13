@@ -206,7 +206,7 @@ describe("provider lock end to end", () => {
       expect(names).toContain(expected);
     }
     const forbidden = names.filter((n) =>
-      /^(grok_|perplexity_|gemini_|qwen_|qwq_|kimi_|deepseek_|minimax_|glm_|stepfun_|planner_|jev_)/.test(n) ||
+      /^(grok_|perplexity_|gemini_|qwen_|qwq_|kimi_|deepseek_|minimax_|glm_|planner_|jev_)/.test(n) ||
       ["jury", "debug_triage", "testgen", "security_review", "blog_writer", "list_plans", "openai_search"].includes(n),
     );
     expect(forbidden).toEqual([]);

@@ -1,7 +1,7 @@
 import { ProfileConfig } from './types.js';
 
 export const balancedProfile: ProfileConfig = {
-  description: "Balanced set for general use (56 tools)",
+  description: "Balanced set for general use (55 tools)",
   tools: {
     think: true,
     focus: true,
@@ -47,7 +47,6 @@ export const balancedProfile: ProfileConfig = {
     deepseek_reason: true,
     deepseek_algo: true,
     glm_reason: true,
-    stepfun_reason: true,
     local_query: true,
     workflow: true,
     list_workflows: true,

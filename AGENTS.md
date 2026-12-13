@@ -4,7 +4,7 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 
 ## Project Overview
 
-TachiBot MCP is a multi-model AI orchestration platform built as an MCP (Model Context Protocol) server. It provides 67 tools (v2.33.0) for multi-model reasoning, YAML-based workflows, and intelligent tool routing across providers (Perplexity, Grok, OpenAI, Gemini, and DeepSeek/GLM/Kimi/Qwen/MiniMax/StepFun/ERNIE via OpenRouter, plus local models).
+TachiBot MCP is a multi-model AI orchestration platform built as an MCP (Model Context Protocol) server. It provides 66 tools (v2.33.0) for multi-model reasoning, YAML-based workflows, and intelligent tool routing across providers (Perplexity, Grok, OpenAI, Gemini, and DeepSeek/GLM/Kimi/Qwen/MiniMax via OpenRouter, plus local models).
 
 ## Architecture Principles
 
@@ -93,7 +93,7 @@ npm run package:extension    # Creates .mcpb file
 
 **Selecting / configuring a profile**
 - Set the active profile: `TACHIBOT_PROFILE=full` (env) or `"activeProfile"` in `tools.config.json`.
-- Built-in profiles (tool counts): `minimal` (14), `code_focus` (43), `research_power` (38), `balanced` (56), `heavy_coding` (59), **`full` (67 — every tool)**.
+- Built-in profiles (tool counts): `minimal` (14), `code_focus` (43), `research_power` (36), `balanced` (55), `heavy_coding` (59), **`full` (66 — every tool)**.
 - **Load ALL tools:** use the `full` profile — it enables every registered tool. (Tools still self-gate on API keys: no `OPENROUTER_API_KEY` → DeepSeek/GLM/Kimi/Qwen tools won't register even under `full`.)
 - **Custom subset:** in `tools.config.json` set `customProfile.enabled: true` and toggle individual booleans under `customProfile.tools`. This overrides the named profile.
 - After editing any `src/profiles/*.ts`, run `npm run build` to regenerate the JSON in `profiles/`.
@@ -145,10 +145,9 @@ The `local_query` tool (and local jury jurors) call any OpenAI-compatible local 
 | Grok | `grok-4.5` | Jul 8 2026 flagship ("Opus-class"); 500K ctx, $2/$6, configurable reasoning effort. EU access landed Jul 17 2026; tools still auto-fall back to `grok-4.3` (1M ctx, $1.25/$2.50) on region/quota block. `grok_search_lite` runs `grok-4-1-fast` ($0.20/$0.50, 2M ctx) for 10x-cheaper search |
 | DeepSeek | `deepseek/deepseek-v4-pro` | Jun 2026, open-weight frontier reasoning/math/CP (top AIME/CodeElo); `deepseek-v4-flash` fallback. Powers `deepseek_reason` + `deepseek_algo` |
 | GLM | `z-ai/glm-5.2` | Jun 2026, Zhipu open-weights; 1M ctx, SWE-Bench Pro 62.1, Terminal-Bench 2.1 81.0, $1.40/$4.40 (`glm-5.1` → `glm-5` fallbacks). Powers `glm_reason` + juror |
-| StepFun | `stepfun/step-3.7-flash` | May 2026, efficient reasoning (196B, high AIME/SWE-Verified); `step-3.5-flash` fallback. Powers `stepfun_reason` + juror |
 | ERNIE | `baidu/ernie-4.5-vl-424b-a47b` | Baidu, 424B/47B-active MoE, broad-knowledge/arena. NOTE: ERNIE 5.1 is not on OpenRouter — 4.5 VL is the available model. Powers `ernie_reason` + juror |
 
-**To bump models:** Update `GEMINI_MODELS`, `OPENAI_MODELS`, `GROK_MODELS` in `model-constants.ts`. OpenRouter models (Qwen/Kimi/MiniMax/DeepSeek/GLM) live in the `OpenRouterModel` enum in `src/tools/openrouter-tools.ts`, with quota fallbacks in `MODEL_FALLBACKS` and long-timeout matching in `getOpenRouterModelTimeout()` (`src/config/timeout-config.ts` — matches `thinking`/`reasoning`/`kimi`/`deepseek`/`glm`/`stepfun`/`ernie`/`qwen3.8`/`qwen3.7-max` → 600s). Reasoning depth is passed via the `reasoning_effort` option on `callOpenRouter` (dropped by OpenRouter for models that don't support it, so fallbacks stay safe).
+**To bump models:** Update `GEMINI_MODELS`, `OPENAI_MODELS`, `GROK_MODELS` in `model-constants.ts`. OpenRouter models (Qwen/Kimi/MiniMax/DeepSeek/GLM) live in the `OpenRouterModel` enum in `src/tools/openrouter-tools.ts`, with quota fallbacks in `MODEL_FALLBACKS` and long-timeout matching in `getOpenRouterModelTimeout()` (`src/config/timeout-config.ts` — matches `thinking`/`reasoning`/`kimi`/`deepseek`/`glm`/`ernie`/`qwen3.8`/`qwen3.7-max` → 600s). Reasoning depth is passed via the `reasoning_effort` option on `callOpenRouter` (dropped by OpenRouter for models that don't support it, so fallbacks stay safe).
 
 **Algorithmic code review:** `deepseek_algo` (DeepSeek V4 Pro) is the strongest pick for correctness/Big-O/edge-case/CP-style review; `qwen_algo` (Qwen3.8 Max) and `qwq_reason` are the runners-up.
 
@@ -358,4 +357,4 @@ User-friendly names that map to tools:
 4. **Parallel > Sequential** when tasks are independent
 5. **Fresh context (0) for search/brainstorm** - prevents bias
 
-Default jury panel: `grok,deepseek,kimi,openai` (lab-diverse; override with the `jurors` arg). Available jurors: grok, openai, qwen, qwen_reason, kimi, perplexity, minimax, deepseek, glm, stepfun, ernie, local (one honest local juror — `hermes` is a legacy alias of `local`, deduped after mapping; it runs whatever LOCAL_LLM_MODEL points at, e.g. a Nous Hermes build via Ollama. The Hermes *agent* is model-agnostic — it consumes GPT/Codex/Gemini/local backends, it is not an OpenAI-compatible endpoint to point LOCAL_LLM_BASE_URL at).
+Default jury panel: `grok,deepseek,kimi,openai` (lab-diverse; override with the `jurors` arg). Available jurors: grok, openai, qwen, qwen_reason, kimi, perplexity, minimax, deepseek, glm, local (one honest local juror — `hermes` is a legacy alias of `local`, deduped after mapping; it runs whatever LOCAL_LLM_MODEL points at, e.g. a Nous Hermes build via Ollama. The Hermes *agent* is model-agnostic — it consumes GPT/Codex/Gemini/local backends, it is not an OpenAI-compatible endpoint to point LOCAL_LLM_BASE_URL at).

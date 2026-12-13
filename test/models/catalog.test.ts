@@ -1,4 +1,4 @@
-import { ROLES } from "../../src/config/roles.js";
+import { ROLES, type RoleDef } from "../../src/config/roles.js";
 import {
   CatalogError, findCandidates, findWarnings, normalizeListing, renderCatalogReport,
 } from "../../src/models/catalog.js";
@@ -16,11 +16,15 @@ const listing = { data: [
   row("~z-ai/glm-latest", { alias_target: { slug: "z-ai/glm-5.4" } }),
   row("minimax/minimax-m3", { created: 50 }), row("minimax/minimax-m3:batch", { created: 300 }),
   row("minimax/minimax-m3.1-flash", { created: 250 }), row("minimax/minimax-m4", { created: 210 }),
-  row("stepfun/step-5", { created: 220 }),
+  row("acme/thing-2", { created: 220 }),
   row("qwen/qwen3.8-max-0902", { created: 60, expiration_date: "2027-01-15" }), row("qwen/qwen3.8-max-prime", { created: 70 }),
   row("qwen/qwen3-coder-next", { created: 10 }),
 ] };
-const cands = () => findCandidates(ROLES, normalizeListing(listing));
+// A family role whose pinned id is absent from the listing (no shipped role is in that state).
+const ABSENT_PIN: RoleDef = { id: "model.absent", kind: "model", label: "Absent pin", env: [], pinned: "acme/thing-2-preview",
+  provider: "openrouter", usedBy: [], family: /^acme\/thing-\d+(-preview)?$/ };
+const WITH_ABSENT = [...ROLES, ABSENT_PIN];
+const cands = () => findCandidates(WITH_ABSENT, normalizeListing(listing));
 
 test("alias pointing at the pinned model is not a candidate", () => {
   expect(cands().find((c) => c.roleId === "model.kimi")).toBeUndefined();
@@ -36,7 +40,7 @@ test("family pick ignores :variants and other tiers", () => {
   expect(cands().find((c) => c.roleId === "model.qwen_max")).toBeUndefined();
 });
 test("absent pin still gets a family candidate", () => {
-  expect(cands().find((c) => c.roleId === "model.stepfun")).toMatchObject({ candidate: "stepfun/step-5", via: "family" });
+  expect(cands().find((c) => c.roleId === "model.absent")).toMatchObject({ candidate: "acme/thing-2", via: "family" });
 });
 test("a direct-provider role is matched through its listing prefix and reported without it", () => {
   const cat = normalizeListing({ data: [
@@ -47,8 +51,8 @@ test("a direct-provider role is matched through its listing prefix and reported 
   expect(findCandidates(ROLES, cat).find((c) => c.roleId === "model.gemini_pro")).toMatchObject({ pinned: "gemini-4-carbon", candidate: "gemini-5-pro" });
 });
 test("pinned id missing from the listing and an expiring pin are warnings", () => {
-  const w = findWarnings(ROLES, normalizeListing(listing));
-  expect(w.find((x) => x.roleId === "model.stepfun")).toMatchObject({ kind: "not_listed", detail: expect.stringContaining("may still answer") });
+  const w = findWarnings(WITH_ABSENT, normalizeListing(listing));
+  expect(w.find((x) => x.roleId === "model.absent")).toMatchObject({ kind: "not_listed", detail: expect.stringContaining("may still answer") });
   expect(w.find((x) => x.roleId === "model.qwen_max")).toMatchObject({ kind: "expiring", detail: expect.stringContaining("2027-01-15") });
 });
 test("a missing Jev pin is explained as expected, never as retired", () => {
@@ -76,8 +80,8 @@ describe("candidate wording is honest about what is known", () => {
     const glm = cs.find((c) => c.roleId === "model.glm")!;
     expect(glm.newer).toBe(true);
     expect(text(glm)).toContain("z-ai/glm-5.4 is newer than z-ai/glm-5.3");
-    const step = cs.find((c) => c.roleId === "model.stepfun")!;
-    expect(text(step)).toContain("stepfun/step-5 is listed; the pinned stepfun/step-5-preview is not");
+    const step = cs.find((c) => c.roleId === "model.absent")!;
+    expect(text(step)).toContain("acme/thing-2 is listed; the pinned acme/thing-2-preview is not");
     expect(text(step)).not.toContain("newer");
     // alias with a different canonical slug but no created dates
     const cat = normalizeListing({ data: [

@@ -58,7 +58,7 @@ export interface ResolvedRole {
 
 const JURORS = [
   "grok", "openai", "qwen", "qwen_reason", "kimi", "perplexity",
-  "minimax", "deepseek", "glm", "stepfun", "local",
+  "minimax", "deepseek", "glm", "local",
 ] as const;
 
 export const ROLES: readonly RoleDef[] = [
@@ -100,9 +100,6 @@ export const ROLES: readonly RoleDef[] = [
   { id: "model.minimax", kind: "model", label: "MiniMax model", env: ["TACHI_MODEL_MINIMAX"],
     pinned: PINS.minimax, provider: "openrouter", usedBy: ["minimax_code", "minimax_agent", "jury"],
     family: /^minimax\/minimax-m\d+(\.\d+)?$/ },
-  { id: "model.stepfun", kind: "model", label: "StepFun model", env: ["TACHI_MODEL_STEPFUN"],
-    pinned: PINS.stepfun, provider: "openrouter", usedBy: ["stepfun_reason", "jury"],
-    family: /^stepfun\/step-\d+(\.\d+)?(-preview)?$/ },
   { id: "model.qwen_max", kind: "model", label: "Qwen Max model", env: ["TACHI_MODEL_QWEN_MAX"],
     pinned: PINS.qwenMax, provider: "openrouter", usedBy: ["qwen_algo", "qwen_reason", "jury"],
     family: /^qwen\/qwen\d+(\.\d+)?-max(-\d{4})?$/ },
@@ -259,7 +256,7 @@ function whyUnavailable(provider: string, keys: KeySet): string {
 const JUROR_PROVIDER: Record<string, Reachable> = {
   grok: "grok", openai: "openai", qwen: "openrouter", qwen_reason: "openrouter", kimi: "openrouter",
   perplexity: "perplexity", minimax: "openrouter", deepseek: "openrouter", glm: "openrouter",
-  stepfun: "openrouter", local: "local",
+  local: "local",
 };
 
 /** Order used to top up a default panel that has fewer than 2 reachable jurors. */

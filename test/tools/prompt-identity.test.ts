@@ -24,7 +24,7 @@ describe("model-neutral system prompts", () => {
         .readFileSync(f, "utf8")
         .split("\n")
         .filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l))
-        .filter((l) => /You are (Kimi|Qwen|DeepSeek|GLM|MiniMax|Grok|GPT|Gemini|StepFun|Zhipu)/.test(l))
+        .filter((l) => /You are (Kimi|Qwen|DeepSeek|GLM|MiniMax|Grok|GPT|Gemini|Zhipu)/.test(l))
         .map((l) => `${f}: ${l.trim()}`)
     );
     expect(hits).toEqual([]);
