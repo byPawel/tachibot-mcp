@@ -38,6 +38,7 @@ from Claude Code, Claude Desktop, Cursor, or any MCP client.
 - **A config file for roles.** `tachibot config` sets the judge, the search provider, the default jurors and the model behind each family. Also new: `tachibot models` and `tachibot info`.
 - **Panel tools register by capability.** `jury`, `diff_review` and `plan_critique` are listed only when a judge and enough jurors or reviewers are reachable, and name who ran and who did not.
 - **`/council` is judged by Gemini with a second opinion from the OpenAI flagship**, no Jev.
+- **A Claude Code plugin**: `/plugin marketplace add byPawel/tachibot-mcp`, then `/plugin install tachibot@tachibot`.
 - **StepFun removed** (the model left OpenRouter). 67 → 66 tools.
 
 ### v2.37.0
@@ -261,6 +262,15 @@ Detects your keys and clients, then prints the exact config for Claude Code and 
 ```bash
 claude mcp add tachibot -- npx -y -p tachibot-mcp tachibot
 ```
+
+**Or as a Claude Code plugin** (server and skills in one step):
+
+```
+/plugin marketplace add byPawel/tachibot-mcp
+/plugin install tachibot@tachibot
+```
+
+The plugin asks for your provider keys once, in its settings. Every field is optional: one key is enough, and a blank field falls back to the same key in your environment. Skills are named `/tachibot:<skill>`.
 
 Then verify with `/mcp`. Add API keys with `--env`, e.g. `--env OPENROUTER_API_KEY=sk-or-xxx --env PERPLEXITY_API_KEY=pplx-xxx`.
 

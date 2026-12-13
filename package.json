@@ -53,7 +53,9 @@
     "install-skills": "bash scripts/install-skills.sh",
     "add-tool": "plop tool",
     "test:golden": "node --experimental-vm-modules node_modules/jest/bin/jest.js test/golden",
-    "test:smoke": "node --experimental-vm-modules node_modules/jest/bin/jest.js test/smoke"
+    "test:smoke": "node --experimental-vm-modules node_modules/jest/bin/jest.js test/smoke",
+    "build:plugin": "node scripts/build-plugin.mjs",
+    "check:plugin": "node scripts/build-plugin.mjs --check"
   },
   "keywords": [
     "mcp",

@@ -1,0 +1,17 @@
+{
+  "name": "tachibot",
+  "owner": {
+    "name": "Pawel Pawlowski",
+    "url": "https://github.com/byPawel"
+  },
+  "metadata": {
+    "description": "TachiBot: multi-model reasoning, juries and reviews for Claude Code."
+  },
+  "plugins": [
+    {
+      "name": "tachibot",
+      "description": "Multi-model reasoning for Claude Code: the TachiBot MCP server and its skills.",
+      "source": "./plugin"
+    }
+  ]
+}
