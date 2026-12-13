@@ -4,6 +4,7 @@
  * No need for separate perplexity-mcp server
  */
 
+import { recordAnsweringModel } from "../utils/trace-bus.js";
 import { z } from "zod";
 import { getPerplexityApiKey, hasPerplexityApiKey } from "../utils/api-keys.js";
 import { stripFormatting } from "../utils/format-stripper.js";
@@ -94,7 +95,8 @@ export async function callPerplexity(
         result += `- ${title}\n  ${url}${date}\n`;
       });
     }
-    
+
+    recordAnsweringModel(typeof data?.model === "string" ? data.model : model);
     return result;
   } catch (error) {
     return `[Perplexity error: ${error instanceof Error ? error.message : String(error)}]`;

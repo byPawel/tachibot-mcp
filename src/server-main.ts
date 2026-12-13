@@ -50,7 +50,7 @@ import { isToolEnabled, logToolConfiguration } from "./utils/tool-config.js";
 import { renderOutput, stripAnsi } from "./utils/ansi-renderer.js";
 import { allowAnsiForClient } from "./utils/client-render.js";
 import { getToolAnnotations } from "./utils/tool-annotations.js";
-import { traceSpan } from "./utils/trace-bus.js";
+import { traceSpan, collectAnsweringModels, answeringModelsLine } from "./utils/trace-bus.js";
 import { initTraceUi } from "./utils/trace-server.js";
 import { truncateSmart } from "./utils/stream-distill.js";
 import { trackToolCall, inferModelFromTool, estimateTokens, isTrackingEnabled, getUsageSummary, getAllReposSummary, getStatsJson, resetStats } from "./utils/usage-tracker.js";
@@ -267,7 +267,7 @@ function safeAddTool(tool: MCPTool): void {
         // retries) sees the same user config; the next call re-reads the file.
         const tracedExecute = (...a: Parameters<typeof originalExecute>) =>
           traceSpan('tool', tool.name, a[0], () => originalExecute(...a));
-        const result = await wrapToolExecute(tracedExecute)(...args);
+        const { result, models: answeredBy } = await collectAnsweringModels(() => wrapToolExecute(tracedExecute)(...args));
 
         // Track usage (fire and forget, don't block)
         if (isTrackingEnabled()) {
@@ -303,7 +303,10 @@ function safeAddTool(tool: MCPTool): void {
           const rendered = allowAnsiForClient(getConnectedClientName())
             ? renderOutput(raw, { model, summary: tool.name })
             : stripAnsi(renderOutput(raw, { model, summary: tool.name, mode: 'markdown' }));
-          return { type: "text" as const, text: rendered };
+          // Stable, plain last line naming the models that really answered (after auto selection
+          // and fallbacks; several for panel tools). Absent when the tool made no model call.
+          const modelsLine = answeringModelsLine(answeredBy);
+          return { type: "text" as const, text: modelsLine ? `${rendered}\n\n${modelsLine}` : rendered };
         }
         return result;
       }

@@ -10,6 +10,7 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { isProviderFailure } from './provider-failure.js';
 
 export type SpanKind = 'tool' | 'model';
 
@@ -132,9 +133,42 @@ function resultText(result: unknown): unknown {
   return result;
 }
 
-/** Run fn as a traced span. Disabled → plain call. */
+// ---------------------------------------------------------------------------
+// Answering models of one tool call. Always on (independent of TACHIBOT_TRACE_UI): the tool
+// result names the models that really answered, after auto selection and fallbacks.
+// ---------------------------------------------------------------------------
+const answering = new AsyncLocalStorage<Set<string>>();
+
+/** Run one tool call and collect, in order, the ids of the models that answered inside it. */
+export async function collectAnsweringModels<T>(fn: () => Promise<T>): Promise<{ result: T; models: string[] }> {
+  const set = new Set<string>();
+  const result = await answering.run(set, fn);
+  return { result, models: [...set] };
+}
+
+/** Note that `modelId` answered in the tool call in progress. No-op outside one. */
+export function recordAnsweringModel(modelId: string | undefined): void {
+  if (modelId && /^[A-Za-z0-9._:\/~-]{1,100}$/.test(modelId)) answering.getStore()?.add(modelId);
+}
+
+/** The stable last line of a tool result: `[models: a, b]`. Empty when no model call was seen. */
+export function answeringModelsLine(models: readonly string[]): string {
+  return models.length ? `[models: ${models.join(", ")}]` : "";
+}
+
+/** A model span's answer: the model a degraded banner names, else the span's own model; none on failure. */
+function noteModelSpan(name: string, out: unknown): void {
+  if (typeof out !== 'string' || out.trim().length === 0 || isProviderFailure(out)) return;
+  recordAnsweringModel(parseDegradedTo(out) ?? name.slice(name.indexOf(':') + 1));
+}
+
+/** Run fn as a traced span. Disabled → plain call (answering models are still collected). */
 export async function traceSpan<T>(kind: SpanKind, name: string, input: unknown, fn: () => Promise<T>): Promise<T> {
-  if (!isTraceEnabled()) return fn();
+  if (!isTraceEnabled()) {
+    const result = await fn();
+    if (kind === 'model') noteModelSpan(name, result);
+    return result;
+  }
 
   const id = `s${++seq}`;
   const parentId = context.getStore();
@@ -144,6 +178,7 @@ export async function traceSpan<T>(kind: SpanKind, name: string, input: unknown,
   try {
     const result = await context.run(id, fn);
     const out = resultText(result);
+    if (kind === 'model') noteModelSpan(name, out);
     emit({
       type: 'span.end', id, parentId, kind, name, ts: Date.now(), ms: Date.now() - start,
       output: preview(out),
