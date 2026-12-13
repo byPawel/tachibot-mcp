@@ -1,0 +1,57 @@
+{
+  "name": "tachibot",
+  "version": "2.38.0",
+  "description": "Multi-model reasoning for Claude Code: ask Grok, GPT, Gemini, Perplexity, DeepSeek, Kimi, Qwen, GLM, MiniMax or a local model, or put several on a jury. Ships the TachiBot MCP server and its skills. Needs at least one provider API key in your environment.",
+  "author": {
+    "name": "Pawel Pawlowski",
+    "url": "https://github.com/byPawel"
+  },
+  "homepage": "https://tachibot.com",
+  "repository": "https://github.com/byPawel/tachibot-mcp",
+  "license": "AGPL-3.0",
+  "keywords": [
+    "mcp",
+    "multi-model",
+    "jury",
+    "code-review",
+    "research",
+    "reasoning"
+  ],
+  "userConfig": {
+    "openrouter_api_key": {
+      "type": "string",
+      "title": "OpenRouter API key",
+      "description": "One key for DeepSeek, Kimi, Qwen, GLM, MiniMax and Jev. Optional: leave blank to use the key from your environment, or to go without this provider.",
+      "sensitive": true,
+      "required": false
+    },
+    "openai_api_key": {
+      "type": "string",
+      "title": "OpenAI API key",
+      "description": "GPT reasoning, code review and search. Optional: leave blank to use the key from your environment, or to go without this provider.",
+      "sensitive": true,
+      "required": false
+    },
+    "gemini_api_key": {
+      "type": "string",
+      "title": "Gemini API key",
+      "description": "Gemini analysis and the default judge. Optional: leave blank to use the key from your environment, or to go without this provider.",
+      "sensitive": true,
+      "required": false
+    },
+    "grok_api_key": {
+      "type": "string",
+      "title": "xAI (Grok) API key",
+      "description": "Grok reasoning and live search. Optional: leave blank to use the key from your environment, or to go without this provider.",
+      "sensitive": true,
+      "required": false
+    },
+    "perplexity_api_key": {
+      "type": "string",
+      "title": "Perplexity API key",
+      "description": "Web research with sources. Optional: leave blank to use the key from your environment, or to go without this provider.",
+      "sensitive": true,
+      "required": false
+    }
+  }
+}
