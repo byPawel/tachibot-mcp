@@ -141,3 +141,16 @@ test("a successor from another GPT generation is not followed", async () => {
   await callOpenAI(msgs, PIN as any, 0.7, 1000, "low", false, true);
   expect(sent).toEqual([PIN]);
 });
+
+test("a multipart answer whose first part is only a newline is still the successor's answer", async () => {
+  sent = [];
+  global.fetch = jest.fn(async (_url: any, init?: any) => {
+    sent.push(JSON.parse(init?.body ?? "{}").model);
+    const body = { status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: "\n" }, { type: "output_text", text: "391" }] }] };
+    return { ok: true, status: 200, statusText: "200", json: async () => body, text: async () => JSON.stringify(body) };
+  }) as any;
+  const out = await callOpenAI(msgs, PIN as any, 0.7, 1000, "low", false, true);
+  expect(sent).toEqual([NEXT]);
+  expect(out).toBe("391");
+  expect(readAutoState(stateFile).failures[NEXT]).toBeUndefined();
+});

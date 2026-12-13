@@ -85,7 +85,7 @@ export enum GrokModel {
  */
 /** Traced entry point — one span per call in the trace view (pass-through when TACHIBOT_TRACE_UI is off). */
 /** The markers callGrok itself returns for a failed or empty attempt (an answer that merely starts with "[" is not one). */
-const GROK_FAILURE = /^\s*(\[Grok (error|timeout|API key)\b|\[Grok \S+ performed deep reasoning|\[degraded: |No response from Grok)/;
+const GROK_FAILURE = /^(\[Grok error: |\[Grok timeout: \S+ exceeded \d|\[Grok API key not configured\.|\[Grok \S+ performed deep reasoning with \d+ tokens\]$|\[degraded: [^\]]*answered by |No response from Grok$)/;
 
 export function callGrok(...args: Parameters<typeof callGrokImpl>): Promise<string> {
   const [messages, requested, ...rest] = args;

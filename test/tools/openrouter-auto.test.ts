@@ -176,3 +176,18 @@ test("a key echoed inside the model field, even glued to other text, is not prin
   expect(r.ok).toBe(false);
   expect(JSON.stringify(r)).not.toContain("0123456789abcdef");
 });
+
+test("a whitespace-only truncated completion is not an answer: no success recorded, the pin answers", async () => {
+  bodies = [];
+  global.fetch = jest.fn(async (_u: any, init?: any) => {
+    const body = JSON.parse(init?.body ?? "{}");
+    bodies.push(body);
+    const content = body.model === "z-ai/glm-5.4" ? "   " : "pinned answer";
+    const finish = body.model === "z-ai/glm-5.4" ? "length" : "stop";
+    return { ok: true, status: 200, statusText: "OK", json: async () => ({ choices: [{ message: { content }, finish_reason: finish }] }), text: async () => "" };
+  }) as any;
+  const out = await callOpenRouter(msgs, OpenRouterModel.GLM_5_3, 0.3, 8000);
+  expect(out).toContain("pinned answer");
+  expect(out).toMatch(/^\[degraded: z-ai\/glm-5\.4/);
+  expect(readAutoState(stateFile).failures["z-ai/glm-5.4"]).toMatchObject({ count: 1 });
+});

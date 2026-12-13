@@ -449,7 +449,8 @@ async function callOpenAIImpl(
           for (const outputItem of responsesData.output) {
             if (outputItem.content) {
               for (const contentItem of outputItem.content) {
-                if (contentItem.text) {
+                // The first part with visible text (a leading "\n" part is not the answer).
+                if (contentItem.text && contentItem.text.trim()) {
                   rawContent = contentItem.text;
                   break;
                 }
@@ -461,7 +462,11 @@ async function callOpenAIImpl(
           console.error(`🔍 TRACE: Failed to parse Responses API response:`, parseResult.error);
           // Safe fallback using type guard
           if (isPartialResponsesAPI(rawData)) {
-            rawContent = rawData.output?.[0]?.content?.[0]?.text;
+            // Same rule as above: the first part with visible text, in any output item.
+            for (const item of (rawData.output ?? []) as any[]) {
+              const part = (item?.content ?? []).find((c: any) => typeof c?.text === "string" && c.text.trim());
+              if (part) { rawContent = part.text; break; }
+            }
           }
         }
       } else {
