@@ -483,7 +483,7 @@ async function callOpenAIImpl(
       // HTTP 200 + status:"incomplete" (incomplete_details.reason:"max_output_tokens")
       // with a reasoning-only output array when the budget runs out before any
       // output_text. Masking that as success hid the error from callers.
-      if (!rawContent) {
+      if (!rawContent || !String(rawContent).trim()) {
         const responseStatus = rawData?.status;
         const incompleteReason = rawData?.incomplete_details?.reason;
         const budget = requestBody.max_output_tokens ?? requestBody.max_completion_tokens ?? maxTokens;

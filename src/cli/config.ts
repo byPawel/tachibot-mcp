@@ -279,7 +279,7 @@ function describe(ref: KeyRef, io: ConfigIO, config: UserConfig): string {
       const def = ROLES.find((r) => r.id === id)!;
       const d = decideAuto(def, io.env, config, io.autoFiles);
       const now = d.state === "active" ? `runs ${d.candidate} (pinned ${def.pinned})`
-        : d.state === "pin" ? `stays on ${def.pinned} — ${d.reason}` : `runs ${resolveRole(id, io.env, config).value}`;
+        : d.state === "pin" ? (d.runs ? `runs ${d.runs} — ${d.reason}` : `stays on ${def.pinned} — ${d.reason}`) : `runs ${resolveRole(id, io.env, config).value}`;
       return `auto.${id} = ${config.auto[id] === true ? "on" : "off"}; ${now}`;
     }).join("\n");
   }

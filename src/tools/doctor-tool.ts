@@ -98,7 +98,9 @@ function renderAuto(): string[] {
     if (explicit.source !== "default") return `  auto ${r.id}: ${explicit.value} is set by ${explicit.source}, which wins over auto`;
     return d.state === "active"
       ? `  auto ${r.id}: runs ${d.candidate} (pinned ${r.pinned})`
-      : `  auto ${r.id}: stays on ${r.pinned} — ${d.state === "pin" ? d.reason : "off"}`;
+      : d.state === "pin" && d.runs
+        ? `  auto ${r.id}: runs ${d.runs} — ${d.reason}`
+        : `  auto ${r.id}: stays on ${r.pinned} — ${d.state === "pin" ? d.reason : "off"}`;
   });
 }
 

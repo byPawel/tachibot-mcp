@@ -43,7 +43,8 @@ export type AutoDecision =
   /** The candidate runs. */
   | { state: "active"; candidate: string }
   /** The pin runs; `needsProbe` means a successful probe is the only thing missing. */
-  | { state: "pin"; reason: string; candidate?: string; needsProbe?: boolean };
+  /** `runs`: the model that runs when it is not the pin (a value the user set by hand). */
+  | { state: "pin"; reason: string; candidate?: string; needsProbe?: boolean; runs?: string };
 
 export function getAutoStatePath(): string {
   return path.join(getCacheDir(), "model-auto.json");
@@ -114,7 +115,7 @@ export function readAutoState(file: string = getAutoStatePath()): AutoState {
 
 /** Key-shaped text never reaches the state file, whatever a provider echoed back. */
 export function scrubKeys(text: string): string {
-  return text.replace(/\b(Bearer\s+)?(sk-[A-Za-z0-9_-]{8,}|xai-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{16,}|pplx-[A-Za-z0-9_-]{8,})/g, "[key]");
+  return text.replace(/(Bearer\s+)?(sk-[A-Za-z0-9_-]{8,}|xai-[A-Za-z0-9_-]{8,}|AIza[A-Za-z0-9_-]{16,}|pplx-[A-Za-z0-9_-]{8,})/g, "[key]");
 }
 
 const LOCK_STALE_MS = 5_000;
@@ -123,7 +124,7 @@ const LOCK_STALE_MS = 5_000;
 function withStateLock(file: string, fn: () => void): void {
   const lock = `${file}.lock`;
   let have = false;
-  for (let i = 0; i < 40 && !have; i++) {
+  for (let i = 0; i < 200 && !have; i++) {
     try {
       fs.closeSync(fs.openSync(lock, "wx"));
       have = true;
@@ -134,7 +135,7 @@ function withStateLock(file: string, fn: () => void): void {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
     }
   }
-  // Not acquired after ~400 ms: skip this update. The state is advisory, and writing without the
+  // Not acquired after ~2 s (a stale lock is removed after 5 s): skip this update. The state is advisory, and writing without the
   // lock could overwrite another process's hold or probe.
   if (!have) return;
   try {
@@ -300,7 +301,7 @@ export function decideAuto(
     if (incapable) return { state: "pin", reason: incapable };
     const own = resolveRole(role.id, env, { ...config, auto: {} });
     if (own.source !== "default") {
-      return { state: "pin", reason: `${own.value} is set by ${own.source === "env" ? "an environment variable" : "roles.* in the config file"}, which wins over auto` };
+      return { state: "pin", runs: own.value, reason: `set by ${own.source === "env" ? "an environment variable" : "roles.* in the config file"}, which wins over auto` };
     }
     // Call-site roles are matched by model id: the same id set by hand for another role stays put.
     const via = autoRoute(role) === "call-site" ? explicitlyChosen(role.pinned, env, config) : null;

@@ -32,7 +32,7 @@ function scrub(text: string, ...secrets: Array<string | undefined>): string {
     if (!s || s.length < 8) continue;
     out = out.split(s).join("[key]").split(s.replace(/^Bearer /, "")).join("[key]");
   }
-  return out.replace(/\b(sk-[A-Za-z0-9_-]{12,}|xai-[A-Za-z0-9_-]{12,}|AIza[A-Za-z0-9_-]{20,})/g, "[key]").slice(0, 300);
+  return out.replace(/(sk-[A-Za-z0-9_-]{12,}|xai-[A-Za-z0-9_-]{12,}|AIza[A-Za-z0-9_-]{20,})/g, "[key]").slice(0, 300);
 }
 
 const hasText = (v: unknown): boolean => typeof v === "string" && v.trim().length > 0;
@@ -64,7 +64,7 @@ export async function probeOpenRouterModel(
     });
     const latencyMs = Date.now() - started;
     const data: any = await res.json().catch(() => null);
-    const answeredBy = typeof data?.model === "string" ? scrub(data.model).slice(0, 120) : undefined;
+    const answeredBy = typeof data?.model === "string" ? scrub(data.model, opts.key).slice(0, 120) : undefined;
     const cost = typeof data?.usage?.cost === "number" ? data.usage.cost : undefined;
     if (!res.ok) {
       return { ok: false, status: res.status, answeredBy, latencyMs, cost, error: scrub(String(data?.error?.message ?? "request failed"), opts.key) };
@@ -102,7 +102,7 @@ export async function probeOpenAIModel(
     });
     const latencyMs = Date.now() - started;
     const data: any = await res.json().catch(() => null);
-    const answeredBy = typeof data?.model === "string" ? scrub(data.model).slice(0, 120) : undefined;
+    const answeredBy = typeof data?.model === "string" ? scrub(data.model, ...Object.values(transport.headers)).slice(0, 120) : undefined;
     if (!res.ok) {
       return { ok: false, status: res.status, answeredBy, latencyMs, error: scrub(String(data?.error?.message ?? "request failed"), ...Object.values(transport.headers)) };
     }
@@ -144,7 +144,7 @@ async function probePost(
     const latencyMs = Date.now() - started;
     const data: any = await res.json().catch(() => null);
     const raw = answeredOf(data);
-    const answeredBy = typeof raw === "string" ? scrub(raw).slice(0, 120) : undefined;
+    const answeredBy = typeof raw === "string" ? scrub(raw, secret).slice(0, 120) : undefined;
     if (!res.ok) {
       return { ok: false, status: res.status, answeredBy, latencyMs, error: scrub(String(data?.error?.message ?? "request failed"), secret) };
     }
@@ -229,10 +229,12 @@ export async function qualifyAutoRoles(
   const config = opts.config ?? loadUserConfig().config;
   const files: AutoFiles = { cacheFile: opts.cacheFile, stateFile: opts.stateFile, nativeFile: opts.nativeFile, now: opts.now };
   // The direct providers' own model lists are where their successors are discovered.
-  // Only for the providers whose opted-in role auto could actually follow right now.
+  // Every direct provider with an opted-in role that is not set by hand. Whether a list is
+  // fetched never depends on what the (possibly stale) cached list says; the lock, Azure and
+  // gateway rules are applied inside the refresh.
   const providers = [...new Set(ROLES
     .filter((r) => (r.provider === "openai" || r.provider === "gemini" || r.provider === "grok") && config.auto?.[r.id] === true)
-    .filter((r) => { const d = decideAuto(r, env, config, files); return d.state === "active" || (d.state === "pin" && /model list cached yet|is the newest listed|probe/.test(d.reason ?? "")); })
+    .filter((r) => { const d = decideAuto(r, env, config, files); return !(d.state === "pin" && d.runs); })
     .map((r) => r.provider as NativeProvider))];
   if (providers.length && env.TACHI_MODEL_UPDATES?.trim().toLowerCase() !== "off") {
     await refreshNativeCatalogIfStale({ file: nativeFileOf(opts), fetchImpl: opts.fetchImpl, env, now: opts.now, providers });
@@ -278,7 +280,9 @@ export async function qualifyAutoRoles(
       roleId: role.id,
       text: d.state === "active"
         ? `${role.id}: runs ${d.candidate} (pinned ${role.pinned}${priceNote(role, files)})`
-        : `${role.id}: stays on ${role.pinned} — ${d.state === "pin" ? d.reason : "auto is off"}`,
+        : d.state === "pin" && d.runs
+          ? `${role.id}: runs ${d.runs} — ${d.reason}`
+          : `${role.id}: stays on ${role.pinned} — ${d.state === "pin" ? d.reason : "auto is off"}`,
     });
   }
   return out;
