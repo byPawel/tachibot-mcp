@@ -1,6 +1,6 @@
 {
   "name": "tachibot",
-  "version": "2.38.0",
+  "version": "2.38.1",
   "description": "Multi-model reasoning for Claude Code: ask Grok, GPT, Gemini, Perplexity, DeepSeek, Kimi, Qwen, GLM, MiniMax or a local model, or put several on a jury. Ships the TachiBot MCP server and its skills. Needs at least one provider API key in your environment.",
   "author": {
     "name": "Pawel Pawlowski",
