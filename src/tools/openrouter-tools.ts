@@ -331,7 +331,7 @@ async function callOpenRouterImpl(
     // as an answer.
     if (choice?.finish_reason === "length") {
       const answer = choice?.message?.content;
-      if (answer) {
+      if (typeof answer === "string" && answer.trim()) {
         return stripFormatting(answer) + `\n\n[truncated: hit max_tokens=${maxTokens}]`;
       }
       if (!_budgetRetry) {
