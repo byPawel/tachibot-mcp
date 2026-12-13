@@ -39,20 +39,19 @@ export function pluginFiles() {
     repository: "https://github.com/byPawel/tachibot-mcp",
     license: pkg.license,
     keywords: ["mcp", "multi-model", "jury", "code-review", "research", "reasoning"],
+    // The server is the npm package at exactly this plugin's version, so skills and tools match.
+    // Inline, not in .mcp.json: the repo's .gitignore drops every .mcp.json, so that file never reached git.
+    mcpServers: { [SERVER]: {
+      command: "npx", args: ["-y", "-p", `tachibot-mcp@${pkg.version}`, "tachibot"],
+      // TACHI_PLUGIN_<NAME>, not <NAME>: a blank setting must not hide a key from the shell.
+      env: Object.fromEntries(KEYS.map(([id, envVar]) => [`TACHI_PLUGIN_${envVar}`, `\${user_config.${id}}`])),
+    } },
     // Asked once, when the plugin is configured. All optional: one key is enough, and a key
     // already in the environment is used when its field is left blank.
     userConfig: Object.fromEntries(KEYS.map(([id, , title, note]) => [id, {
       type: "string", title, description: `${note} Optional: leave blank to use the key from your environment, or to go without this provider.`,
       sensitive: true, required: false,
     }])),
-  }));
-  // The server is the npm package at exactly this plugin's version, so skills and tools match.
-  files.set(".mcp.json", json({
-    mcpServers: { [SERVER]: {
-      command: "npx", args: ["-y", "-p", `tachibot-mcp@${pkg.version}`, "tachibot"],
-      // TACHI_PLUGIN_<NAME>, not <NAME>: a blank setting must not hide a key from the shell.
-      env: Object.fromEntries(KEYS.map(([id, envVar]) => [`TACHI_PLUGIN_${envVar}`, `\${user_config.${id}}`])),
-    } },
   }));
   // Only tracked skills: the maintainer-only ones are gitignored and stay out.
   const tracked = execFileSync("git", ["ls-files", "skills"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);

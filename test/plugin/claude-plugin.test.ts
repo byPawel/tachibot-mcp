@@ -15,7 +15,7 @@ test("plugin/ is what the generator writes from the current skills and version",
 test("the plugin runs the npm package at its own version and asks for every key the server maps", () => {
   const version = read("package.json").version;
   const manifest = read("plugin/.claude-plugin/plugin.json");
-  const server = read("plugin/.mcp.json").mcpServers.tachibot;
+  const server = manifest.mcpServers.tachibot;
   expect(manifest.version).toBe(version);
   expect(server.args).toContain(`tachibot-mcp@${version}`);
   expect(Object.keys(server.env).sort()).toEqual(PLUGIN_KEY_VARS.map((k) => `TACHI_PLUGIN_${k}`).sort());
@@ -47,4 +47,11 @@ test("a plugin key fills an unset key only; blank and unreplaced values are igno
   expect(env.GEMINI_API_KEY).toBe("from-shell");
   expect(env.GROK_API_KEY).toBeUndefined();
   expect(env.PERPLEXITY_API_KEY).toBeUndefined();
+});
+
+test("every generated plugin file is tracked by git, so a marketplace install gets all of it", () => {
+  const tracked = new Set(execFileSync("git", ["ls-files", "plugin"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean));
+  const walk = (dir: string): string[] => fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? walk(path.posix.join(dir, e.name)) : [path.posix.join(dir, e.name)]);
+  expect(walk("plugin").filter((f) => !tracked.has(f))).toEqual([]);
 });
