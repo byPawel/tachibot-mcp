@@ -4,7 +4,7 @@
 
 ### Multi-Model AI Orchestration Platform
 
-[![Version](https://img.shields.io/badge/version-2.37.0-blue.svg)](https://www.npmjs.com/package/tachibot-mcp)
+[![Version](https://img.shields.io/badge/version-2.38.0-blue.svg)](https://www.npmjs.com/package/tachibot-mcp)
 [![Tools](https://img.shields.io/badge/tools-66_active-brightgreen.svg)](#-tool-ecosystem-66-tools)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-green.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen.svg)](https://nodejs.org)
@@ -29,6 +29,16 @@ from Claude Code, Claude Desktop, Cursor, or any MCP client.
 ---
 
 ## What's New
+
+### v2.38.0
+- **Models can follow their successor without a release (opt-in).** `tachibot config set auto.all on` lets each model role move to a newer model of the same family once it passes the checks and one probe request. Two failures in a row put the pinned model back for 24 hours. A model id you set yourself is never replaced.
+- **Each provider is asked for its own models.** OpenAI, Google and xAI lists come from their own APIs; the OpenRouter families and Jev come from OpenRouter.
+- **No built-in price limit for auto.** Set one with `tachibot config set auto.price_cap <multiple>` or `TACHI_AUTO_PRICE_CAP`.
+- **Every tool result names the models that answered**, on a last line such as `[models: gpt-6.3-astra]`, after auto selection and fallbacks.
+- **A config file for roles.** `tachibot config` sets the judge, the search provider, the default jurors and the model behind each family. Also new: `tachibot models` and `tachibot info`.
+- **Panel tools register by capability.** `jury`, `diff_review` and `plan_critique` are listed only when a judge and enough jurors or reviewers are reachable, and name who ran and who did not.
+- **`/council` is judged by Gemini with a second opinion from the OpenAI flagship**, no Jev.
+- **StepFun removed** (the model left OpenRouter). 67 → 66 tools.
 
 ### v2.37.0
 - **GPT-6.2 Astra is the OpenAI default.** `gpt-6.2-astra` ($8/$40) replaces `gpt-6-astra` ($10/$50) and falls back to it when a key has no 6.2 access.
