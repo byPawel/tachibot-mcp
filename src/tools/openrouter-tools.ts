@@ -199,9 +199,24 @@ export function callOpenRouter(...args: Parameters<typeof callOpenRouterImpl>): 
   if (!autoCandidate) return run;
   // The candidate answered itself (no pin hop, no error): its failure count starts over.
   const candidate = autoCandidate;
-  return run.then((result) => {
-    if (!isProviderFailure(result) && !result.startsWith("[degraded:")) recordAutoSuccess(candidate);
-    return result;
+  return run.then(async (result) => {
+    if (!isProviderFailure(result)) {
+      if (!result.startsWith("[degraded:")) recordAutoSuccess(candidate);
+      return result;
+    }
+    // Failures the in-call pin hop does not cover (empty completion, a budget spent on
+    // reasoning, a network error): the candidate still failed, so count it and ask the pin.
+    // Skipped when the hop already ran, for billing failures, and with fallback off.
+    if (result.includes(`fallback ${model} failed too`) || isBillingFailure(result) || !modelFallbackEnabled()) return result;
+    const reason = describeFailure(result);
+    if (recordAutoFailure(candidate, reason)) {
+      console.error(`[tachibot] auto: ${candidate} is held after repeated failures; ${model} runs until a fresh probe succeeds`);
+    }
+    console.error(`[OpenRouter] ${candidate} failed (${reason}), falling back to pinned ${model}`);
+    traceSwap(model, `${candidate} failed (${reason}); sent pinned ${model}`, 2);
+    const base = typeof args[4] === 'object' ? args[4] : {};
+    const pinned = await callOpenRouter(args[0], model, args[2], args[3], { ...base, __auto: false, __retry: true, __effective: model }, args[5]);
+    return withFallbackDisclosure(candidate, model, reason, result.trim().split("\n")[0].slice(0, 200), pinned);
   });
 }
 

@@ -152,11 +152,15 @@ export type NativeRefresh = Partial<Record<NativeProvider, { ok: true; count: nu
  * request failed. Never throws.
  */
 export async function refreshNativeCatalog(
-  opts: { file?: string; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; timeoutMs?: number; now?: Date } = {},
+  opts: { file?: string; fetchImpl?: typeof fetch; env?: NodeJS.ProcessEnv; timeoutMs?: number; now?: Date; providers?: readonly NativeProvider[] } = {},
 ): Promise<NativeRefresh> {
   const env = opts.env ?? process.env;
   const out: NativeRefresh = {};
   if (isProviderLocked(env)) return out;
+  // Gateway mode sends these providers' calls through OpenRouter, and auto keeps their pins
+  // there: no direct request is made for a list nothing will use.
+  if (env.USE_OPENROUTER_GATEWAY === "true" && env.OPENROUTER_API_KEY) return out;
+  const wanted = (p: NativeProvider) => !opts.providers || opts.providers.includes(p);
   const file = opts.file ?? getNativeCatalogPath();
   const doFetch = opts.fetchImpl ?? globalThis.fetch;
   const timeoutMs = opts.timeoutMs ?? 15_000;
@@ -167,15 +171,15 @@ export async function refreshNativeCatalog(
   const jobs: Array<[NativeProvider, () => Promise<NativeModel[]>]> = [];
   // api.openai.com only: on Azure the id is a deployment name, and auto keeps the pin there.
   const openaiKey = azureAsked(env) ? undefined : env.OPENAI_API_KEY?.trim();
-  if (openaiKey) {
+  if (openaiKey && wanted("openai")) {
     jobs.push(["openai", async () => normalizeOpenAIModels(await getJson(doFetch, "https://api.openai.com/v1/models", { Authorization: `Bearer ${openaiKey}` }, timeoutMs))]);
   }
   const geminiKey = getGeminiApiKey();
-  if (geminiKey) {
+  if (geminiKey && wanted("gemini")) {
     jobs.push(["gemini", async () => normalizeGeminiModels(await getJson(doFetch, "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", { "x-goog-api-key": geminiKey }, timeoutMs))]);
   }
   const grokKey = getGrokApiKey();
-  if (grokKey) {
+  if (grokKey && wanted("grok")) {
     jobs.push(["grok", async () => normalizeXaiModels(await getJson(doFetch, "https://api.x.ai/v1/models", { Authorization: `Bearer ${grokKey}` }, timeoutMs))]);
   }
 
@@ -219,17 +223,20 @@ export async function refreshNativeCatalogIfStale(opts: Parameters<typeof refres
     const e = cur.providers[p];
     return !e || (now - Date.parse(e.fetchedAt)) / 3_600_000 >= NATIVE_CACHE_MAX_AGE_HOURS;
   };
+  const wanted = (p: NativeProvider) => !opts.providers || opts.providers.includes(p);
   const keyed: NativeProvider[] = [];
-  if (!azureAsked(env) && env.OPENAI_API_KEY?.trim()) keyed.push("openai");
-  if (getGeminiApiKey()) keyed.push("gemini");
-  if (getGrokApiKey()) keyed.push("grok");
-  return keyed.some(stale) ? refreshNativeCatalog(opts) : {};
+  if (wanted("openai") && !azureAsked(env) && env.OPENAI_API_KEY?.trim()) keyed.push("openai");
+  if (wanted("gemini") && getGeminiApiKey()) keyed.push("gemini");
+  if (wanted("grok") && getGrokApiKey()) keyed.push("grok");
+  const due = keyed.filter(stale);
+  return due.length ? refreshNativeCatalog({ ...opts, providers: due }) : {};
 }
 
 const PROVIDER_NAME: Record<NativeProvider, string> = { openai: "OpenAI", gemini: "Google", grok: "xAI" };
 
 export type NativeCandidate =
-  | { kind: "candidate"; candidate: RoleCandidate; ageHours: number }
+  /** `usedListing`: an OpenRouter row supplied a price, limit or parameter the provider's list lacked. */
+  | { kind: "candidate"; candidate: RoleCandidate; ageHours: number; usedListing: boolean }
   /** The provider's list is cached and names nothing newer. */
   | { kind: "none"; ageHours: number }
   /** Nothing can be said: no list cached for the provider. */
@@ -283,9 +290,11 @@ export function nativeCandidateForRole(
 
   const candRow = row(best.id);
   const pinRow = row(role.pinned);
+  const lacks = (m: NativeModel | undefined) => !m || m.priceIn === undefined || m.priceOut === undefined || m.contextLength === undefined || m.maxOutput === undefined;
   return {
     kind: "candidate",
     ageHours,
+    usedListing: (!!candRow && lacks(best)) || (!!pinRow && lacks(pinned)),
     candidate: {
       roleId: role.id,
       pinned: role.pinned,

@@ -115,3 +115,19 @@ test("a billing failure does not hop and does not count against the candidate", 
   expect(bodies).toHaveLength(1);
   expect(readAutoState(stateFile).failures["z-ai/glm-5.4"]).toBeUndefined();
 });
+
+test("probes need a real answer: an empty completion, a wrong suffix or an echoed key never qualifies", async () => {
+  const { probeOpenRouterModel, probeJevModel, probeGrokModel } = await import("../../src/models/auto-probe.js");
+  const reply = (body: unknown, status = 200) => (jest.fn(async () => ({ ok: status === 200, status, json: async () => body })) as any);
+  const key = "sk-or-probe-secret-123456";
+  expect((await probeOpenRouterModel("a/b", { key, fetchImpl: reply({ model: "a/b", choices: [{}] }) })).ok).toBe(false);
+  expect((await probeOpenRouterModel("a/b", { key, fetchImpl: reply({ model: "a/b", choices: [{ message: { content: "OK" } }] }) })).ok).toBe(true);
+  expect((await probeOpenRouterModel("a/b", { key, fetchImpl: reply({ model: "a/b-pro", choices: [{ message: { content: "OK" } }] }) })).ok).toBe(false);
+  const leak = await probeOpenRouterModel("a/b", { key, fetchImpl: reply({ error: { message: `bad key ${key}` } }, 401) });
+  expect(JSON.stringify(leak)).not.toContain("probe-secret");
+  const echoed = await probeGrokModel("grok-9", { key: "xai-probe-secret-123456", fetchImpl: reply({ model: "xai-probe-secret-123456", choices: [{ message: { content: "OK" } }] }) });
+  expect(echoed.ok).toBe(false);
+  expect(JSON.stringify(echoed)).not.toContain("probe-secret");
+  expect((await probeJevModel("typesafe/jev-9", { key, fetchImpl: reply({ model: "typesafe/jev-9", answers: {} }) })).ok).toBe(false);
+  expect((await probeJevModel("typesafe/jev-9", { key, fetchImpl: reply({ model: "typesafe/jev-9", answers: { ok: { noul: 0.9 } } }) })).ok).toBe(true);
+});

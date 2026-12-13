@@ -113,7 +113,7 @@ test("probe sends the key only in the Authorization header and never prints it",
   expect(lines.join("\n")).toContain("answered by: z-ai/glm-5.4");
   expect(lines.join("\n")).not.toContain("secret");
   expect(f.mock.calls[0][1].headers.Authorization).toBe("Bearer sk-or-secret-123");
-  expect(JSON.parse(f.mock.calls[0][1].body).max_tokens).toBe(16);
+  expect(JSON.parse(f.mock.calls[0][1].body).max_tokens).toBe(256);
 });
 
 test("a failed rename leaves no temp file and the cache intact", async () => {
