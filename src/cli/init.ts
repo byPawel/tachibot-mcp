@@ -21,6 +21,7 @@ const KEYS = [
 export interface DetectedSetup {
   keys: { name: string; envVar: string; present: boolean; unlocks: string }[];
   clients: { claudeCode: boolean; claudeDesktop: boolean; desktopConfigPath: string | null };
+  tachiAgent: boolean;
 }
 
 function defaultProbe() {
@@ -73,6 +74,7 @@ export function detectSetup(
       claudeDesktop: probe.exists(dcp),
       desktopConfigPath: probe.exists(dcp) ? dcp : null,
     },
+    tachiAgent: probe.which("tachi-agent"),
   };
 }
 
@@ -94,6 +96,16 @@ export function buildDesktopSnippet(setup: DetectedSetup, profile: string): stri
   env.TACHIBOT_PROFILE = profile;
   return JSON.stringify({ mcpServers: { tachibot: { command: "tachibot", env } } }, null, 2);
 }
+
+/** tachi-watch: the pane beside Claude Code that lists each tachibot call and the model that answered. */
+export function buildWatchSteps(setup: DetectedSetup): string {
+  return [
+    setup.tachiAgent ? null : "npm i -g tachi-agent",
+    "tachi-agent watch --open        # from the terminal Claude Code runs in; inside Claude Code: ! tachi-agent watch --open",
+  ].filter(Boolean).join("\n");
+}
+
+const WATCH_HEADING = "— tachi-watch (optional) — a pane beside Claude Code: every tachibot call and the model that answered";
 
 const mask = (v: string | undefined) => (v ? `${v.slice(0, 6)}…` : "");
 
@@ -180,6 +192,8 @@ export async function runInitWizard(): Promise<void> {
     out("\n— Claude Desktop — double-click the .mcpb from GitHub releases, or merge into");
     out((setup.clients.desktopConfigPath ?? desktopConfigPath()) + ":\n");
     out(buildDesktopSnippet(setup, "full"));
+    out(`\n${WATCH_HEADING}\n`);
+    out(buildWatchSteps(setup));
     const n = listAvailableSkills(resolveSkillsDir()).length;
     out(`\nClaude Code skills (${n}): install with  npm run install-skills  (or re-run this wizard in a terminal to choose which).`);
     out("\nOnce connected, run the `doctor` tool to see which tools your keys unlock.");
@@ -196,6 +210,8 @@ export async function runInitWizard(): Promise<void> {
       out("\n— Claude Code — run this (fill in your real keys):\n");
       out(buildClaudeCodeCommand(setup));
       out("\nThen verify with /mcp inside Claude Code.");
+      out(`\n${WATCH_HEADING}\n`);
+      out(buildWatchSteps(setup));
     }
     if (choice === "2" || choice === "3") {
       out("\n— Claude Desktop — easiest: double-click the tachibot-mcp.mcpb extension package (see GitHub releases).");
