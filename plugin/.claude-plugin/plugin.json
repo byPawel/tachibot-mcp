@@ -17,6 +17,24 @@
     "research",
     "reasoning"
   ],
+  "mcpServers": {
+    "tachibot": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "-p",
+        "tachibot-mcp@2.38.1",
+        "tachibot"
+      ],
+      "env": {
+        "TACHI_PLUGIN_OPENROUTER_API_KEY": "${user_config.openrouter_api_key}",
+        "TACHI_PLUGIN_OPENAI_API_KEY": "${user_config.openai_api_key}",
+        "TACHI_PLUGIN_GEMINI_API_KEY": "${user_config.gemini_api_key}",
+        "TACHI_PLUGIN_GROK_API_KEY": "${user_config.grok_api_key}",
+        "TACHI_PLUGIN_PERPLEXITY_API_KEY": "${user_config.perplexity_api_key}"
+      }
+    }
+  },
   "userConfig": {
     "openrouter_api_key": {
       "type": "string",
