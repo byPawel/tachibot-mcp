@@ -84,14 +84,24 @@ export enum GrokModel {
  *   - 'llm-orchestration': Medium for LLM-to-LLM calls
  */
 /** Traced entry point — one span per call in the trace view (pass-through when TACHIBOT_TRACE_UI is off). */
-/** The markers callGrok itself returns for a failed or empty attempt (an answer that merely starts with "[" is not one). */
-const GROK_FAILURE = /^(\[Grok error: |\[Grok timeout: \S+ exceeded \d|\[Grok API key not configured\.|\[Grok \S+ performed deep reasoning with \d+ tokens\]$|\[degraded: [^\]]*answered by |No response from Grok$)/;
+/** One attempt's outcome. `failed` is set where the failure is produced, never inferred from the text. */
+interface GrokAttempt { text: string; failed: boolean }
+const failedAttempt = (text: string): GrokAttempt => ({ text, failed: true });
+
+/** One traced attempt on exactly `model` (plus its own disclosed fallbacks). */
+function grokAttempt(...args: Parameters<typeof callGrokImpl>): Promise<GrokAttempt> {
+  let out: GrokAttempt = failedAttempt("");
+  return traceSpan('model', `grok:${args[1] ?? GrokModel.GROK_4_7}`, lastMessageText(args[0]), async () => {
+    out = await callGrokImpl(...args);
+    return out.text;
+  }).then(() => out);
+}
 
 export function callGrok(...args: Parameters<typeof callGrokImpl>): Promise<string> {
   const [messages, requested, ...rest] = args;
   // Opt-in auto: a probed successor of the pinned flagship goes first, the pin next.
   return withAutoCandidate(requested ?? GrokModel.GROK_4_7, "grok", (model) =>
-    traceSpan('model', `grok:${model}`, lastMessageText(messages), () => callGrokImpl(messages, model as GrokModel, ...rest)));
+    grokAttempt(messages, model as GrokModel, ...rest).then((r) => r.text));
 }
 
 async function callGrokImpl(
@@ -102,7 +112,7 @@ async function callGrokImpl(
   forceVisibleOutput: boolean = true,
   validationContext: ValidationContext = 'llm-orchestration',
   reasoningEffort?: 'low' | 'medium' | 'high' | 'xhigh'
-): Promise<string> {
+): Promise<GrokAttempt> {
   // Try OpenRouter gateway first if enabled
   if (isGatewayEnabled()) {
     const gatewayResult = await tryOpenRouterGateway(model, messages, {
@@ -110,14 +120,14 @@ async function callGrokImpl(
       max_tokens: maxTokens
     });
     if (gatewayResult) {
-      return gatewayResult;
+      return { text: gatewayResult, failed: false };
     }
     // Gateway failed, fall through to direct API
     console.error(`🔀 [Grok] Gateway returned null, falling back to direct API`);
   }
 
   if (!GROK_API_KEY) {
-    return `[Grok API key not configured. Add XAI_API_KEY to .env file]`;
+    return failedAttempt(`[Grok API key not configured. Add XAI_API_KEY to .env file]`);
   }
 
   // Validate and sanitize message content with context-aware rules
@@ -197,25 +207,27 @@ async function callGrokImpl(
       if (isGrok4Plus && forceVisibleOutput && (model === GrokModel.GROK_4_3 || modelFallbackEnabled())) {
         console.error(`Grok 4 used ${data.usage.completion_tokens_details.reasoning_tokens} reasoning tokens with no output. Retrying with ${GrokModel.GROK_4_3}...`);
         // Messages already validated - use same context for retry
-        const retry = await callGrok(validatedMessages, GrokModel.GROK_4_3, temperature, maxTokens, false, validationContext);
-        return model === GrokModel.GROK_4_3 || GROK_FAILURE.test(retry) ? retry : degradedBanner(model, GrokModel.GROK_4_3, 'no visible output') + retry;
+        const retry = await grokAttempt(validatedMessages, GrokModel.GROK_4_3, temperature, maxTokens, false, validationContext);
+        if (model === GrokModel.GROK_4_3 || retry.failed) return retry;
+        return { text: degradedBanner(model, GrokModel.GROK_4_3, 'no visible output') + retry.text, failed: false };
       }
-      return `[Grok ${model} performed deep reasoning with ${data.usage.completion_tokens_details.reasoning_tokens} tokens]`;
+      return failedAttempt(`[Grok ${model} performed deep reasoning with ${data.usage.completion_tokens_details.reasoning_tokens} tokens]`);
     }
     
-    return content || "No response from Grok";
+    return typeof content === "string" && content.trim() ? { text: content, failed: false } : failedAttempt("No response from Grok");
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') {
-      return `[Grok timeout: ${model} exceeded ${timeoutMs / 1000}s limit]`;
+      return failedAttempt(`[Grok timeout: ${model} exceeded ${timeoutMs / 1000}s limit]`);
     }
     const errMsg = error instanceof Error ? error.message : String(error);
     // 4.5+ flagship rollouts are region-staged — fall back to grok-4.3
     if (/^grok-4\.[5-9]/.test(model) && errMsg.includes('not available in your region') && modelFallbackEnabled()) {
       console.error(`[Grok] ${model} region-blocked, falling back to grok-4.3`);
-      const fb = await callGrok(validatedMessages, GrokModel.GROK_4_3, temperature, maxTokens, forceVisibleOutput, validationContext, reasoningEffort);
-      return GROK_FAILURE.test(fb) ? fb : degradedBanner(model, GrokModel.GROK_4_3, 'not available in your region') + fb;
+      const fb = await grokAttempt(validatedMessages, GrokModel.GROK_4_3, temperature, maxTokens, forceVisibleOutput, validationContext, reasoningEffort);
+      if (fb.failed) return fb;
+      return { text: degradedBanner(model, GrokModel.GROK_4_3, 'not available in your region') + fb.text, failed: false };
     }
-    return `[Grok error: ${errMsg}]`;
+    return failedAttempt(`[Grok error: ${errMsg}]`);
   }
 }
 

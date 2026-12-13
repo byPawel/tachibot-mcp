@@ -736,7 +736,7 @@ What happens at run time:
 - Auto is off under the provider lock, with `TACHI_MODEL_UPDATES=off`, and for Gemini/Grok/OpenAI calls routed through the OpenRouter gateway.
 - A call that names the pinned id follows the successor, including an explicit `model` argument equal to the pin.
 
-Probe results and holds live in `model-auto.json` in the cache directory. They are kept per model id, not per API key: if you switch to a key from another account, run `tachibot models --qualify` again, because a probe made with the old key still counts until it is 168 hours old.
+Probe results and holds live in `model-auto.json` in the cache directory. `TACHI_CACHE_DIR=/some/dir` moves the whole cache directory (model listings, provider lists, probe state), for a trial run that must not touch your real state. They are kept per model id, not per API key: if you switch to a key from another account, run `tachibot models --qualify` again, because a probe made with the old key still counts until it is 168 hours old.
 
 ### Panel tools register by capability
 

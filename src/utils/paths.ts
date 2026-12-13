@@ -27,5 +27,7 @@ export function getDataDir(): string {
 
 /** User cache dir — temporary/disposable data */
 export function getCacheDir(): string {
-  return paths.cache;
+  // TACHI_CACHE_DIR moves the cache (model listings, provider lists, auto probe state) on any
+  // platform: a test or a trial run can then leave the real state untouched.
+  return process.env.TACHI_CACHE_DIR?.trim() || paths.cache;
 }
