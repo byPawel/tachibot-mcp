@@ -180,10 +180,10 @@ export type OpenAIModel = string;
 // Re-export for backward compatibility
 // "Thinking" mode = the flagship tier with reasoning.effort="high"/"xhigh"
 export const OpenAIModel5 = {
-  DEFAULT: OPENAI_MODELS.DEFAULT,     // gpt-6.2-astra (use with reasoning.effort)
-  THINKING: OPENAI_MODELS.DEFAULT,    // gpt-6.2-astra + high effort = "thinking"
-  PRO: OPENAI_MODELS.PRO,             // gpt-6.2-astra + xhigh effort (no separate pro API model)
-  INSTANT: OPENAI_MODELS.DEFAULT,     // gpt-6.2-astra + low effort = fast
+  DEFAULT: OPENAI_MODELS.DEFAULT,     // gpt-6.3-astra (use with reasoning.effort)
+  THINKING: OPENAI_MODELS.DEFAULT,    // gpt-6.3-astra + high effort = "thinking"
+  PRO: OPENAI_MODELS.PRO,             // gpt-6.3-astra + xhigh effort (no separate pro API model)
+  INSTANT: OPENAI_MODELS.DEFAULT,     // gpt-6.3-astra + low effort = fast
   // Legacy aliases
   FULL: OPENAI_MODELS.DEFAULT,
   CODEX_MINI: OPENAI_MODELS.DEFAULT,
@@ -219,6 +219,8 @@ function effortForModel(model: string, effort: string): string {
 const MODEL_FALLBACKS: Record<string, string[]> = {
   // GPT-6.2 (Nov 17, 2026): each tier degrades to its predecessor first, so an org
   // without 6.2 access (403/404) still gets the same tier one version back.
+  // GPT-6.3 Astra (Dec 11, 2026): same rule, one version back first.
+  "gpt-6.3-astra": ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-5.6-terra"],
   "gpt-6.2-astra": ["gpt-6-astra", "gpt-6.2-sol", "gpt-5.6-terra"],
   "gpt-6.2-sol": ["gpt-6.1-sol", "gpt-6-sol", "gpt-5.6-terra"],
   // gpt-6.1-terra (Oct 26, 2026) replaced gpt-5.6-terra for code at half the price
@@ -628,9 +630,9 @@ export const openaiGpt5ReasonTool = defineModelTool({
       .optional()
       .default("analytical")
       .describe("Reasoning mode (e.g., mathematical, scientific, logical, analytical)"),
-    model: z.enum(["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna", "gpt-6-astra", "gpt-6.1-sol", "gpt-6-sol", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"])
+    model: z.enum(["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna", "gpt-6-astra", "gpt-6.1-sol", "gpt-6-sol", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"])
       .optional()
-      .describe("Model to use - gpt-6.2-astra (default, flagship), gpt-6.2-sol (mid tier), gpt-6.1-terra (fast, lower cost), gpt-6-luna (cheapest), gpt-6-astra / gpt-6.1-sol / gpt-6-sol and gpt-5.6-sol/terra/luna (previous generations)")
+      .describe("Model to use - gpt-6.3-astra (default, flagship), gpt-6.2-astra (previous flagship), gpt-6.2-sol (mid tier), gpt-6.1-terra (fast, lower cost), gpt-6-luna (cheapest), gpt-6-astra / gpt-6.1-sol / gpt-6-sol and gpt-5.6-sol/terra/luna (previous generations)")
   }),
   execute: async (args: { query: string; context?: string; files?: string[]; mode?: string; model?: string }, { log, reportProgress, skipValidation }: any) => {
     const modePrompts = {
@@ -685,9 +687,9 @@ export const openAIBrainstormTool = defineModelTool({
     constraints: z.string().optional().describe("Technical constraints: language, framework, performance requirements, team size"),
     ...filesField,
     quantity: z.number().optional().describe("Number of approaches to generate (default: 5)"),
-    model: z.enum(["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna", "gpt-6-astra", "gpt-6.1-sol", "gpt-6-sol", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"])
+    model: z.enum(["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna", "gpt-6-astra", "gpt-6.1-sol", "gpt-6-sol", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"])
       .optional()
-      .describe("Model to use - gpt-6.2-astra (default, flagship), gpt-6.2-sol (mid tier), gpt-6.1-terra (fast, lower cost), gpt-6-luna (cheapest), gpt-6-astra / gpt-6.1-sol / gpt-6-sol and gpt-5.6-sol/terra/luna (previous generations)"),
+      .describe("Model to use - gpt-6.3-astra (default, flagship), gpt-6.2-astra (previous flagship), gpt-6.2-sol (mid tier), gpt-6.1-terra (fast, lower cost), gpt-6-luna (cheapest), gpt-6-astra / gpt-6.1-sol / gpt-6-sol and gpt-5.6-sol/terra/luna (previous generations)"),
     reasoning_effort: z.enum(["none", "low", "medium", "high", "xhigh", "max"])
       .optional()
       .describe("Reasoning effort level - must be one of: none, low, medium, high, xhigh, max (GPT-6 models run none as low)"),

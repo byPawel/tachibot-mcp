@@ -8,7 +8,7 @@
 export const PINS = {
   geminiPro: "gemini-4-carbon",
   juryOpenai: "gpt-6.2-sol",
-  openaiFlagship: "gpt-6.2-astra",
+  openaiFlagship: "gpt-6.3-astra",
   grok: "grok-4.7",
   jev: "typesafe/jev-1.13",
   kimi: "moonshotai/kimi-k3",

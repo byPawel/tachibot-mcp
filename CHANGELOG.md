@@ -5,6 +5,11 @@ All notable changes to TachiBot MCP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.38.2] - 2026-12-14
+
+### Changed
+- **GPT-6.3 Astra is the OpenAI default.** `gpt-6.3-astra` (released Dec 11, 2026) replaces `gpt-6.2-astra` at the same $8/$40 per 1M tokens (cached $0.40), with the same 1.05M context, 128K output and effort values. It falls back to `gpt-6.2-astra` first, so a key without 6.3 access still gets the flagship tier. The mid tier stays `gpt-6.2-sol`: there is no 6.3 sol. `gpt-6.2-astra` stays selectable through the `model` parameter. Installs with auto on were already running 6.3.
+
 ## [2.38.1] - 2026-12-13
 
 ### Added

@@ -1632,8 +1632,9 @@
           "type": "number"
         },
         "model": {
-          "description": "Model to use - gpt-6.2-astra (default, flagship), gpt-6.2-sol (mid tier), gpt-6.1-terra (fast, lower cost), gpt-6-luna (cheapest), gpt-6-astra / gpt-6.1-sol / gpt-6-sol and gpt-5.6-sol/terra/luna (previous generations)",
+          "description": "Model to use - gpt-6.3-astra (default, flagship), gpt-6.2-astra (previous flagship), gpt-6.2-sol (mid tier), gpt-6.1-terra (fast, lower cost), gpt-6-luna (cheapest), gpt-6-astra / gpt-6.1-sol / gpt-6-sol and gpt-5.6-sol/terra/luna (previous generations)",
           "enum": [
+            "gpt-6.3-astra",
             "gpt-6.2-astra",
             "gpt-6.2-sol",
             "gpt-6.1-terra",
@@ -1792,8 +1793,9 @@
           "type": "string"
         },
         "model": {
-          "description": "Model to use - gpt-6.2-astra (default, flagship), gpt-6.2-sol (mid tier), gpt-6.1-terra (fast, lower cost), gpt-6-luna (cheapest), gpt-6-astra / gpt-6.1-sol / gpt-6-sol and gpt-5.6-sol/terra/luna (previous generations)",
+          "description": "Model to use - gpt-6.3-astra (default, flagship), gpt-6.2-astra (previous flagship), gpt-6.2-sol (mid tier), gpt-6.1-terra (fast, lower cost), gpt-6-luna (cheapest), gpt-6-astra / gpt-6.1-sol / gpt-6-sol and gpt-5.6-sol/terra/luna (previous generations)",
           "enum": [
+            "gpt-6.3-astra",
             "gpt-6.2-astra",
             "gpt-6.2-sol",
             "gpt-6.1-terra",

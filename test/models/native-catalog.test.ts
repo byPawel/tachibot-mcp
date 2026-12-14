@@ -78,8 +78,8 @@ describe("refreshNativeCatalog", () => {
 
 describe("nativeCandidateForRole", () => {
   const listing = normalizeListing({ data: [
-    { id: "openai/gpt-6.2-astra", pricing: { prompt: "0.000008", completion: "0.00004" }, supported_parameters: ["reasoning", "max_tokens"], context_length: 1050000 },
-    { id: "openai/gpt-6.3-astra", pricing: { prompt: "0.000009", completion: "0.000045" }, supported_parameters: ["reasoning", "max_tokens"], context_length: 1050000 },
+    { id: "openai/gpt-6.3-astra", pricing: { prompt: "0.000008", completion: "0.00004" }, supported_parameters: ["reasoning", "max_tokens"], context_length: 1050000 },
+    { id: "openai/gpt-6.4-astra", pricing: { prompt: "0.000009", completion: "0.000045" }, supported_parameters: ["reasoning", "max_tokens"], context_length: 1050000 },
     { id: "google/gemini-4-carbon", created: 1, pricing: { prompt: "0.000004", completion: "0.00002" }, supported_parameters: [] },
     { id: "google/gemini-5-pro", created: 2, pricing: { prompt: "0.000005", completion: "0.000025" }, supported_parameters: [] },
     { id: "~google/gemini-pro-latest", alias_target: { slug: "google/gemini-5-pro" } },
@@ -92,11 +92,11 @@ describe("nativeCandidateForRole", () => {
 
   test("OpenAI: newest id of the tier by the provider's dates; variants and other tiers ignored; prices from OpenRouter's row", () => {
     const native: NativeCatalog = { providers: { openai: { fetchedAt: at, models: [
-      { id: "gpt-6.2-astra", created: 100 }, { id: "gpt-6.3-astra", created: 200 },
-      { id: "gpt-6.3-astra-healthcare", created: 300 }, { id: "gpt-6.4-sol", created: 400 },
+      { id: "gpt-6.3-astra", created: 100 }, { id: "gpt-6.4-astra", created: 200 },
+      { id: "gpt-6.4-astra-healthcare", created: 300 }, { id: "gpt-6.5-sol", created: 400 },
     ] } } };
     const r = nativeCandidateForRole(role("model.openai_flagship"), native, listing, null, now);
-    expect(r).toMatchObject({ kind: "candidate", candidate: { candidate: "gpt-6.3-astra", pinned: role("model.openai_flagship").pinned, priceIn: 9, priceOut: 45, pinnedPriceIn: 8, pinnedPriceOut: 40, missingParams: [] } });
+    expect(r).toMatchObject({ kind: "candidate", candidate: { candidate: "gpt-6.4-astra", pinned: role("model.openai_flagship").pinned, priceIn: 9, priceOut: 45, pinnedPriceIn: 8, pinnedPriceOut: 40, missingParams: [] } });
   });
 
   test("OpenAI: the pin is the newest, or a model past its shutdown date, is no candidate", () => {
