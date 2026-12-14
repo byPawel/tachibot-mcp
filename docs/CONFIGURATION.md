@@ -676,7 +676,7 @@ The server reads the file at the start of each tool call, so a change applies to
 | `model.minimax` | `TACHI_MODEL_MINIMAX` | a model id | `minimax/minimax-m3` |
 | `model.qwen_max` | `TACHI_MODEL_QWEN_MAX` | a model id | `qwen/qwen3.8-max-0902` |
 | `model.qwen_coder` | `TACHI_MODEL_QWEN_CODER` | a model id | `qwen/qwen3-coder-next` |
-| `model.openai_flagship` | none (watch only) | cannot be set | `gpt-6.2-astra` |
+| `model.openai_flagship` | none (watch only) | cannot be set | `gpt-6.3-astra` |
 | `model.grok` | none (watch only) | cannot be set | `grok-4.7` |
 
 Notes:

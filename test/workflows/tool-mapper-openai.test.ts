@@ -70,10 +70,10 @@ describe("tool-mapper OpenAI parity with the real MCP tools", () => {
 
     expect(captured.url).toBe("https://api.openai.com/v1/responses");
     // The bug: this was gpt-5.6-luna while the MCP tool runs the flagship
-    expect(captured.body.model).toBe("gpt-6.2-astra");
+    expect(captured.body.model).toBe("gpt-6.3-astra");
     expect(captured.body.reasoning).toEqual({ effort: "medium" });
     expect(messageOf(captured.body, "user")).toContain("Review this code:");
-    expect(result.modelUsed).toBe("gpt-6.2-astra");
+    expect(result.modelUsed).toBe("gpt-6.3-astra");
   });
 
   it("openai_explain runs sol with the real educator prompt", async () => {
@@ -91,10 +91,10 @@ describe("tool-mapper OpenAI parity with the real MCP tools", () => {
       "prove that the square root of 2 is irrational",
     );
 
-    expect(captured.body.model).toBe("gpt-6.2-astra");
+    expect(captured.body.model).toBe("gpt-6.3-astra");
     // The bug: the mapper sent "high" with a generic prompt
     expect(captured.body.reasoning).toEqual({ effort: "xhigh" });
     expect(messageOf(captured.body, "system")).toContain("expert reasoner");
-    expect(result.modelUsed).toBe("gpt-6.2-astra");
+    expect(result.modelUsed).toBe("gpt-6.3-astra");
   });
 });

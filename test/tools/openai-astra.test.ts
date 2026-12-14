@@ -72,9 +72,10 @@ function mockFetch(respond: (body: any) => { status: number; json: unknown }) {
 const succeed = (body: any) => ({ status: 200, json: completedBody(body.model) });
 
 describe("GPT-6 Astra", () => {
-  test("GPT-6.2 Astra is the default, with the previous ids kept as explicit tiers", () => {
-    expect(OPENAI_MODELS.ASTRA).toBe("gpt-6.2-astra");
-    expect(OPENAI_MODELS.DEFAULT).toBe("gpt-6.2-astra");
+  test("GPT-6.3 Astra is the default, with the previous ids kept as explicit tiers", () => {
+    expect(OPENAI_MODELS.ASTRA).toBe("gpt-6.3-astra");
+    expect(OPENAI_MODELS.ASTRA_6_2).toBe("gpt-6.2-astra");
+    expect(OPENAI_MODELS.DEFAULT).toBe("gpt-6.3-astra");
     expect(OPENAI_MODELS.ASTRA_6_0).toBe("gpt-6-astra");
     expect(OPENAI_MODELS.SOL).toBe("gpt-6.2-sol");
     expect(OPENAI_MODELS.SOL_6_1).toBe("gpt-6.1-sol");
@@ -83,7 +84,7 @@ describe("GPT-6 Astra", () => {
     expect(OPENAI_MODELS.TERRA_5_6).toBe("gpt-5.6-terra");
   });
 
-  test.each(["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra"])(
+  test.each(["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra"])(
     "%s uses the Responses API with GPT-6 rules (no temperature, 'none' runs as 'low')",
     async (model) => {
       mockFetch(succeed);
@@ -98,6 +99,7 @@ describe("GPT-6 Astra", () => {
   );
 
   test.each([
+    ["gpt-6.3-astra", "gpt-6.2-astra"],
     ["gpt-6.2-astra", "gpt-6-astra"],
     ["gpt-6.2-sol", "gpt-6.1-sol"],
     ["gpt-6.1-terra", "gpt-5.6-terra"],

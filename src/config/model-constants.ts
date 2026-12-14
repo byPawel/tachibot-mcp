@@ -9,7 +9,10 @@ import { resolveRole } from "./roles.js";
 // =============================================================================
 // OPENAI MODELS (provider-based naming)
 // =============================================================================
-// GPT-6.2 Astra + Sol released Nov 17, 2026 - CURRENT DEFAULT + mid tier. `gpt-6.2-astra`: $8/$40
+// GPT-6.3 Astra released Dec 11, 2026 - CURRENT DEFAULT (`gpt-6.3-astra`): same $8/$40 (cached
+//   $0.40), 1.05M ctx / 128K out and the same five effort values as 6.2; adds audio input. Verified
+//   live Dec 13-14, 2026 through callOpenAI. There is no gpt-6.3-sol: the mid tier stays gpt-6.2-sol.
+// GPT-6.2 Astra + Sol released Nov 17, 2026 - previous default + current mid tier. `gpt-6.2-astra`: $8/$40
 //   (cached $0.40) — 20% below gpt-6-astra; `gpt-6.2-sol`: $2/$10 (same as 6.1-sol). GPT-6.1 Terra
 //   (Oct 26, 2026): `gpt-6.1-terra` $1/$5 — half of gpt-5.6-terra. All three verified live Dec 4, 2026
 //   through callOpenAI (Responses API, effort low and max on Astra, no temperature). Same param
@@ -28,9 +31,10 @@ import { resolveRole } from "./roles.js";
 // "Pro" is not an API model: flagship + reasoning.effort (the $30/$180 gpt-5.5-pro tier is gone).
 // GPT-5.5 (Apr 23, 2026) kept as fallback. OpenRouter uses prefix: openai/gpt-6-astra etc.
 export const OPENAI_MODELS = {
-  // GPT-6.2 Astra (Nov 17, 2026 - CURRENT)
-  DEFAULT: "gpt-6.2-astra",         // Flagship: $8/$40 (cached $0.40), 1.05M ctx / 128K out
-  ASTRA: "gpt-6.2-astra",           // Explicit alias
+  // GPT-6.3 Astra (Dec 11, 2026 - CURRENT)
+  DEFAULT: "gpt-6.3-astra",         // Flagship: $8/$40 (cached $0.40), 1.05M ctx / 128K out
+  ASTRA: "gpt-6.3-astra",           // Explicit alias
+  ASTRA_6_2: "gpt-6.2-astra",       // Previous flagship (Nov 17, 2026): same price — 6.3-astra's first fallback
   ASTRA_6_0: "gpt-6-astra",         // Previous flagship (Sep 3, 2026): $10/$50 — 6.2-astra's first fallback
 
   // GPT-6 mid/budget tiers. No gpt-6-terra exists — the terra line went 5.6 -> 6.1.
@@ -43,22 +47,23 @@ export const OPENAI_MODELS = {
                                     // Now ~9x cheaper than terra, not 2.5x — worth routing to it
                                     // far more aggressively. (Weak long-context recall: avoid huge inputs.)
   MINI: "gpt-6-luna",             // "mini" tier successor (was gpt-5.4-mini)
-  PRO: "gpt-6.2-astra",             // No pro API model — Astra + reasoning.effort xhigh/max (was gpt-5.5-pro $30/$180)
+  PRO: "gpt-6.3-astra",             // No pro API model — Astra + reasoning.effort xhigh/max (was gpt-5.5-pro $30/$180)
 
   // GPT-5.5 (Apr 2026) - fallback
   FALLBACK_5_5: "gpt-5.5",
 
   // Aliases for backward compatibility
-  THINKING: "gpt-6.2-astra",        // "Thinking" = flagship with high reasoning effort
-  FULL: "gpt-6.2-astra",            // Map old FULL to DEFAULT
+  THINKING: "gpt-6.3-astra",        // "Thinking" = flagship with high reasoning effort
+  FULL: "gpt-6.3-astra",            // Map old FULL to DEFAULT
   CODEX: "gpt-6.1-terra",           // Coding workhorse tier
   CODEX_MINI: "gpt-6-luna",       // Cheapest tier
-  CODEX_MAX: "gpt-6.2-astra",       // Map old codex-max to flagship (use high effort)
+  CODEX_MAX: "gpt-6.3-astra",       // Map old codex-max to flagship (use high effort)
   INSTANT: "gpt-6-luna",          // Fast tier
 } as const;
 
 // OpenRouter model ID mapping (add prefix when using OpenRouter gateway)
 export const OPENROUTER_PREFIX_MAP: Record<string, string> = {
+  "gpt-6.3-astra": "openai/",
   "gpt-6.2-astra": "openai/",
   "gpt-6.2-sol": "openai/",
   "gpt-6.1-terra": "openai/",
@@ -314,7 +319,7 @@ export const DEFAULT_WORKFLOW_SETTINGS = {
 //   StepFun 3.7, ERNIE 4.5 VL, Qwen Coder-Next, Perplexity Sonar.
 export const CURRENT_MODELS = {
   openai: {
-    default: OPENAI_MODELS.DEFAULT,       // gpt-6.2-astra - flagship (Nov 17, 2026), $8/$40
+    default: OPENAI_MODELS.DEFAULT,       // gpt-6.3-astra - flagship (Dec 11, 2026), $8/$40
     reason: OPENAI_MODELS.DEFAULT,        // Deep reasoning (astra + effort=xhigh)
     brainstorm: OPENAI_MODELS.DEFAULT,    // Creative ideation (astra + effort=medium)
     code: OPENAI_MODELS.TERRA,            // Code tasks (gpt-6.1-terra, $1/$5)
@@ -322,7 +327,7 @@ export const CURRENT_MODELS = {
     search: OPENAI_MODELS.SOL,            // Web search: $10/1k call fee is flat across tiers; the sol tier
                                           // ($2/$10) beat 5.6-terra on a fresh-news query (2026-10-14, on 6.1-sol).
     // Premium: the 5.5-pro tier ($30/$180) is gone — astra + effort=max replaces it at $8/$40
-    premium: OPENAI_MODELS.PRO,           // Expert mode (gpt-6.2-astra + reasoning.effort=max)
+    premium: OPENAI_MODELS.PRO,           // Expert mode (gpt-6.3-astra + reasoning.effort=max)
   },
   grok: {
     reason: GROK_MODELS._4_7,            // grok-4.7 (Sep 21, 2026 flagship, reasoning effort)
@@ -513,6 +518,7 @@ export const DEFAULT_WORKFLOW_TOOL = "openai_brainstorm";
 // Used in tool outputs, usage stats, logs - keeps display consistent
 export const MODEL_DISPLAY_NAMES: Record<string, string> = {
   // OpenAI
+  "gpt-6.3-astra": "gpt-6.3-astra",
   "gpt-6.2-astra": "gpt-6.2-astra",
   "gpt-6.2-sol": "gpt-6.2-sol",
   "gpt-6.1-terra": "gpt-6.1-terra",
@@ -600,7 +606,8 @@ export function getModelDisplayName(modelId: string): string {
 // Model pricing per 1K tokens (input/output average) for cost tracking
 export const MODEL_PRICING: Record<string, number> = {
   // OpenAI
-  "gpt-6.2-astra": 0.024,       // ($8 + $40) / 2 / 1000 (Nov 17, 2026 - current default)
+  "gpt-6.3-astra": 0.024,       // ($8 + $40) / 2 / 1000 (Dec 11, 2026 - current default)
+  "gpt-6.2-astra": 0.024,       // ($8 + $40) / 2 / 1000 (Nov 17, 2026 - previous default)
   "gpt-6.2-sol": 0.006,         // ($2 + $10) / 2 / 1000 (Nov 17, 2026 - SOL tier)
   "gpt-6.1-terra": 0.003,       // ($1 + $5) / 2 / 1000 (Oct 26, 2026 - TERRA tier)
   "gpt-6-astra": 0.030,         // ($10 + $50) / 2 / 1000 (Sep 3, 2026 - fallback)

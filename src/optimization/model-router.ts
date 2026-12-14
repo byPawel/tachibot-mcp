@@ -60,6 +60,7 @@ interface ModelCosts {
 // MUST have an entry.
 const MODEL_COSTS: ModelCosts = {
   // GPT-6.2 Astra (Nov 17, 2026) — current OpenAI default. Latencies are estimates, not measured.
+  "gpt-6.3-astra": { input: 0.008, output: 0.040, latency: 2400 },
   "gpt-6.2-astra": { input: 0.008, output: 0.040, latency: 2400 },
   "gpt-6.2-sol": { input: 0.002, output: 0.010, latency: 1500 },
   "gpt-6.1-terra": { input: 0.001, output: 0.005, latency: 1300 },

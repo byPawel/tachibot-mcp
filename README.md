@@ -4,7 +4,7 @@
 
 ### Multi-Model AI Orchestration Platform
 
-[![Version](https://img.shields.io/badge/version-2.38.1-blue.svg)](https://www.npmjs.com/package/tachibot-mcp)
+[![Version](https://img.shields.io/badge/version-2.38.2-blue.svg)](https://www.npmjs.com/package/tachibot-mcp)
 [![Tools](https://img.shields.io/badge/tools-66_active-brightgreen.svg)](#-tool-ecosystem-66-tools)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-green.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen.svg)](https://nodejs.org)
@@ -12,7 +12,7 @@
 
 **66 AI tools. 10 providers. One protocol.**
 
-Orchestrate Perplexity, Grok 4.7, GPT-6.2 Astra, Gemini, Qwen, Kimi K3, and MiniMax M3
+Orchestrate Perplexity, Grok 4.7, GPT-6.3 Astra, Gemini, Qwen, Kimi K3, and MiniMax M3
 from Claude Code, Claude Desktop, Cursor, or any MCP client.
 
 [Get Started](#-quick-start) &#183; [View Tools](#-tool-ecosystem-66-tools) &#183; [Documentation](https://tachibot.com/docs)
@@ -29,6 +29,9 @@ from Claude Code, Claude Desktop, Cursor, or any MCP client.
 ---
 
 ## What's New
+
+### v2.38.2
+- **GPT-6.3 Astra is the OpenAI default.** `gpt-6.3-astra` replaces `gpt-6.2-astra` at the same $8/$40 and falls back to it when a key has no 6.3 access.
 
 ### v2.38.1
 - **A Claude Code plugin** (server and skills in one step; keys are asked for in its settings): `/plugin marketplace add byPawel/tachibot-mcp`, then `/plugin install tachibot@tachibot`.
