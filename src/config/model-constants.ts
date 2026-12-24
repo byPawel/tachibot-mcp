@@ -227,18 +227,20 @@ export const MINIMAX_MODELS = {
 
 // Jev (TypeSafe via OpenRouter) — typed decisions, NOT a chat model. Served only on
 // OpenRouter's System One endpoint (/api/v1/systemone) and absent from /api/v1/models,
-// so never route these through callOpenRouter. ~$0.04/M input, output free, ~0.3s.
-// Verified live 2026-10-14: jev-1.13 answers (served as jev-1.13-20260917);
+// so never route these through callOpenRouter. ~$0.02/M input, output free, ~0.3s.
+// Verified live 2026-12-24: jev-1.16 answers (served as jev-1.16-20261216);
 // jev-latest is a 400. typesafe/jev-router is a chat-completions meta-router — not wired.
 export const JEV_MODELS = {
-  JEV_1_13: "typesafe/jev-1.13",               // noul / choice / score questions over a state
+  JEV_1_16: "typesafe/jev-1.16",               // CURRENT: noul / choice / score questions over a state, $0.021/M in
+  JEV_1_13: "typesafe/jev-1.13",               // Previous, $0.042/M in
 } as const;
 
 // Qwen Models (Alibaba via OpenRouter)
 // Qwen3 235B Thinking (July 2025) - Largest reasoning model available
 // Qwen3-Coder-Next (Feb 2026) - Agentic coding specialist, 80B/3B MoE, 262K context
 export const QWEN_MODELS = {
-  MAX_3_8: "qwen/qwen3.8-max-0902",                 // Aug 3, 2026: CURRENT flagship reasoning model — 1M ctx, multimodal (text+image+video), reasoning_effort, $2/$6
+  MAX_4: "qwen/qwen4-max",                       // CURRENT flagship reasoning model: 1M ctx, 131K out, $1.425/$4.275 (verified live 2026-12-24)
+  MAX_3_8: "qwen/qwen3.8-max-0902",                 // Aug 3, 2026: previous flagship (fallback) — 1M ctx, multimodal (text+image+video), reasoning_effort, $2/$6
   MAX_3_7: "qwen/qwen3.7-max",                 // May 21, 2026: previous flagship, 1M ctx, agent-centric, $1.475/$4.425 (fallback)
   PLUS_3_7: "qwen/qwen3.7-plus",               // Jun 3, 2026: general-purpose flagship, 1M ctx, multimodal, $0.32/$1.28
   PLUS_3_6: "qwen/qwen3.6-plus",               // Apr 2026: previous general-purpose flagship (legacy)
@@ -352,7 +354,7 @@ export const CURRENT_MODELS = {
   openrouter: {
     kimi: KIMI_MODELS.K3,                  // K3 (Jul 16, 2026): 2.8T MoE, 1M ctx, multimodal, agentic coding
     qwen: QWEN_MODELS.CODER_NEXT,          // Qwen3-Coder-Next: 80B/3B MoE, 262K ctx, SWE >70% (no 3.6-coder yet)
-    qwen_reason: QWEN_MODELS.MAX_3_8,      // Qwen3.8 Max (Aug 3, 2026): flagship reasoning, 1M ctx, high reasoning effort
+    qwen_reason: QWEN_MODELS.MAX_4,        // Qwen4 Max: flagship reasoning, 1M ctx
     minimax: MINIMAX_MODELS.M3,            // M3: 1M ctx, MSA sparse attention, agentic/coding
   }
 } as const;
@@ -468,12 +470,12 @@ export const TOOL_DEFAULTS = {
     temperature: 0.5,
   },
   qwen_algo: {
-    model: QWEN_MODELS.MAX_3_8,           // Qwen3.8 Max at reasoning_effort "medium" (default effort ≈ high ≈ 5min)
+    model: QWEN_MODELS.MAX_4,             // Qwen4 Max at reasoning_effort "medium" (always set explicitly)
     maxTokens: 12000,                     // Raised from 8000 — headroom for the visible answer
     temperature: 0.2,
   },
   qwen_reason: {
-    model: QWEN_MODELS.MAX_3_8,           // Qwen3.8 Max at reasoning_effort "medium" (default effort ≈ high ≈ 5min)
+    model: QWEN_MODELS.MAX_4,             // Qwen4 Max at reasoning_effort "medium" (always set explicitly)
     maxTokens: 12000,                     // Raised from 8000 — headroom for the visible answer
     temperature: 0.3,                      // Lower for precise reasoning
   },

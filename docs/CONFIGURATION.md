@@ -669,12 +669,12 @@ The server reads the file at the start of each tool call, so a change applies to
 | `planner` | `TACHI_PLANNER_TIER` | `quality`, `standard` | `quality` |
 | `model.gemini_pro` | `TACHI_GEMINI_PRO_MODEL` | a model id | `gemini-4-carbon` |
 | `model.jury_openai` | `TACHI_JURY_OPENAI_MODEL` | a model id | `gpt-6.2-sol` |
-| `model.jev` | `TACHI_MODEL_JEV` | a model id | `typesafe/jev-1.13` |
+| `model.jev` | `TACHI_MODEL_JEV` | a model id | `typesafe/jev-1.16` |
 | `model.kimi` | `TACHI_MODEL_KIMI` | a model id | `moonshotai/kimi-k3` |
 | `model.deepseek` | `TACHI_MODEL_DEEPSEEK` | a model id | `deepseek/deepseek-v4-pro` |
 | `model.glm` | `TACHI_MODEL_GLM` | a model id | `z-ai/glm-5.3` |
 | `model.minimax` | `TACHI_MODEL_MINIMAX` | a model id | `minimax/minimax-m3` |
-| `model.qwen_max` | `TACHI_MODEL_QWEN_MAX` | a model id | `qwen/qwen3.8-max-0902` |
+| `model.qwen_max` | `TACHI_MODEL_QWEN_MAX` | a model id | `qwen/qwen4-max` |
 | `model.qwen_coder` | `TACHI_MODEL_QWEN_CODER` | a model id | `qwen/qwen3-coder-next` |
 | `model.openai_flagship` | none (watch only) | cannot be set | `gpt-6.3-astra` |
 | `model.grok` | none (watch only) | cannot be set | `grok-4.7` |

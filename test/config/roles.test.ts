@@ -72,12 +72,12 @@ describe("pins", () => {
     expect(PINS.juryOpenai).toBe(OPENAI_MODELS.SOL);
     expect(PINS.openaiFlagship).toBe(OPENAI_MODELS.THINKING);
     expect(PINS.grok).toBe(GROK_MODELS._4_7);
-    expect(PINS.jev).toBe(JEV_MODELS.JEV_1_13);
+    expect(PINS.jev).toBe(JEV_MODELS.JEV_1_16);
     expect(PINS.kimi).toBe(OpenRouterModel.KIMI_K3);
     expect(PINS.deepseek).toBe(OpenRouterModel.DEEPSEEK_V4_PRO);
     expect(PINS.glm).toBe(OpenRouterModel.GLM_5_3);
     expect(PINS.minimax).toBe(OpenRouterModel.MINIMAX_M3);
-    expect(PINS.qwenMax).toBe(OpenRouterModel.QWEN3_8_MAX);
+    expect(PINS.qwenMax).toBe(OpenRouterModel.QWEN4_MAX);
     expect(PINS.qwenCoder).toBe(OpenRouterModel.QWEN3_CODER_NEXT);
   });
   test("roles.ts and model-pins.ts do not import model-constants or openrouter-tools", () => {

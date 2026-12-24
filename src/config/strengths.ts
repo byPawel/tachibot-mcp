@@ -37,7 +37,7 @@ export interface Strength {
 
 export const STRENGTHS: readonly Strength[] = [
   // CLAUDE.md: "Algorithmic code review: `deepseek_algo` (DeepSeek V4 Pro) is the strongest pick for
-  // correctness/Big-O/edge-case/CP-style review; `qwen_algo` (Qwen3.8 Max) and `qwq_reason` are the runners-up."
+  // correctness/Big-O/edge-case/CP-style review; `qwen_algo` (Qwen4 Max) and `qwq_reason` are the runners-up."
   // CLAUDE.md (Qwen row): "the default behaves like `high` (measured 302s/$0.09 for one `qwen_algo` call);
   // `qwen_algo`/`qwen_reason`/the `qwen_reason` juror all pin `medium` (18-48s, $0.006-0.018 ...)"; `qwq_reason` is the dense 27B model there.
   {

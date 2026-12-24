@@ -17,7 +17,7 @@ const listing = { data: [
   row("minimax/minimax-m3", { created: 50 }), row("minimax/minimax-m3:batch", { created: 300 }),
   row("minimax/minimax-m3.1-flash", { created: 250 }), row("minimax/minimax-m4", { created: 210 }),
   row("acme/thing-2", { created: 220 }),
-  row("qwen/qwen3.8-max-0902", { created: 60, expiration_date: "2027-01-15" }), row("qwen/qwen3.8-max-prime", { created: 70 }),
+  row("qwen/qwen4-max", { created: 60, expiration_date: "2027-01-15" }), row("qwen/qwen4-max-prime", { created: 70 }),
   row("qwen/qwen3-coder-next", { created: 10 }),
 ] };
 // A family role whose pinned id is absent from the listing (no shipped role is in that state).

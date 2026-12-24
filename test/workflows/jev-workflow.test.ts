@@ -70,11 +70,11 @@ describe("tool-mapper routes jev_decide to the System One endpoint", () => {
     });
     expect(captured.url).toBe("https://openrouter.ai/api/v1/systemone");
     expect(captured.body).toEqual({
-      model: "typesafe/jev-1.13",
+      model: "typesafe/jev-1.16",
       state: "the answer cites two sources",
       questions: QUESTIONS,
     });
-    expect(modelUsed).toBe("typesafe/jev-1.13");
+    expect(modelUsed).toBe("typesafe/jev-1.16");
     expect(JSON.parse(result).answers.sufficient.noul).toBe(0.36);
   });
 

@@ -17,6 +17,12 @@ describe("getOpenRouterModelTimeout", () => {
     expect(getOpenRouterModelTimeout("some/model-reasoning")).toBe(openrouterThinking);
   });
 
+  it("gives Qwen Max and its fallback the extended timeout", () => {
+    for (const id of ["qwen/qwen4-max", "qwen/qwen3.8-max-0902"]) {
+      expect(getOpenRouterModelTimeout(id)).toBe(getOpenRouterModelTimeout("moonshotai/kimi-k3"));
+    }
+  });
+
   it("gives standard models the default timeout", () => {
     expect(getOpenRouterModelTimeout("qwen/qwen3-coder-next")).toBe(openrouter);
   });
