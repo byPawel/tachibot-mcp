@@ -10,11 +10,11 @@ export const PINS = {
   juryOpenai: "gpt-6.2-sol",
   openaiFlagship: "gpt-6.3-astra",
   grok: "grok-4.7",
-  jev: "typesafe/jev-1.13",
+  jev: "typesafe/jev-1.16",
   kimi: "moonshotai/kimi-k3",
   deepseek: "deepseek/deepseek-v4-pro",
   glm: "z-ai/glm-5.3",
   minimax: "minimax/minimax-m3",
-  qwenMax: "qwen/qwen3.8-max-0902",
+  qwenMax: "qwen/qwen4-max",
   qwenCoder: "qwen/qwen3-coder-next",
 } as const;

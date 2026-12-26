@@ -62,7 +62,8 @@ export enum OpenRouterModel {
   QWEN3_235B_THINKING = "qwen/qwen3-235b-a22b-thinking-2507", // 235B thinking model
   QWQ_32B = "qwen/qwq-32b",                              // RETIRED from OpenRouter (404 "No endpoints found", Sep 14 2026) — back-compat only, do NOT call
   QWEN3_8_27B = "qwen/qwen3.8-27b",                      // Aug 14, 2026: dense 27B reasoning, 1M ctx, reasoning_effort, $0.21/$2.55 - powers qwq_reason (QwQ successor)
-  QWEN3_8_MAX = "qwen/qwen3.8-max-0902",                 // Pinned snapshot: bare "qwen/qwen3.8-max" left the listing (still answered as -0902, 2026-09-29). CURRENT (Aug 3, 2026): flagship 3.8 reasoning, 1M ctx, multimodal, reasoning_effort, $2/$6 - PRIMARY for algo/reason
+  QWEN4_MAX = "qwen/qwen4-max",                          // CURRENT flagship reasoning: 1M ctx, 131K out, reasoning_effort, $1.425/$4.275 - PRIMARY for qwen_algo/qwen_reason
+  QWEN3_8_MAX = "qwen/qwen3.8-max-0902",                 // Previous flagship (Aug 3, 2026; pinned snapshot, the bare id left the listing): 1M ctx, reasoning_effort, $2/$6 (fallback)
   QWEN3_7_MAX = "qwen/qwen3.7-max",                      // Previous flagship (May 21, 2026): 1M ctx, agent-centric, $1.475/$4.425 (fallback)
   QWEN3_MAX_THINKING = "qwen/qwen3-235b-a22b-thinking-2507", // NOTE: Same as QWEN3_235B_THINKING — alias kept for compat
 
@@ -99,6 +100,7 @@ export enum OpenRouterModel {
 const MODEL_FALLBACKS: Partial<Record<OpenRouterModel, OpenRouterModel>> = {
   [OpenRouterModel.QWEN3_CODER_NEXT]: OpenRouterModel.QWEN3_CODER, // Fall back to 480B if Coder-Next fails
   [OpenRouterModel.QWEN3_CODER]: OpenRouterModel.QWEN3_CODER,
+  [OpenRouterModel.QWEN4_MAX]: OpenRouterModel.QWEN3_8_MAX,      // Fall back to the 3.8 flagship if Qwen4 Max fails
   [OpenRouterModel.QWEN3_8_MAX]: OpenRouterModel.QWEN3_7_MAX,    // Fall back to the 3.7 flagship if 3.8 Max is quota-blocked
   [OpenRouterModel.QWEN3_7_MAX]: OpenRouterModel.QWEN3_MAX_THINKING, // Then to the open-weight 235B thinking model
   [OpenRouterModel.QWEN3_8_27B]: OpenRouterModel.QWEN3_235B_THINKING, // qwq_reason: fall back to the 235B thinking model
@@ -791,10 +793,10 @@ ${FORMAT_INSTRUCTION}`;
     // Use heartbeat to prevent MCP timeout
     const reportFn = reportProgress ?? (async () => {});
     return await withHeartbeat(
-      // Qwen3.8-Max. Effort is set EXPLICITLY: this model's default effort behaves like
+      // Qwen4 Max. Effort is set EXPLICITLY: Qwen3.8 Max's default effort behaved like
       // "high" — measured 302s/$0.09 on a single algo call, vs 18-48s/$0.006-0.018 at
       // "medium" for answers of equal depth. Never leave it unset.
-      () => callOpenRouter(messages, OpenRouterModel.QWEN3_8_MAX, 0.25, 12000, { reasoning_effort: "medium" }),
+      () => callOpenRouter(messages, OpenRouterModel.QWEN4_MAX, 0.25, 12000, { reasoning_effort: "medium" }),
       reportFn
     );
   }
@@ -1291,7 +1293,7 @@ ${FORMAT_INSTRUCTION}`
     const reportFn = reportProgress ?? (async () => {});
     return await withHeartbeat(
       // Effort set explicitly — see the note in qwen_algo: unset behaves like "high" (~5min).
-      () => callOpenRouter(messages, OpenRouterModel.QWEN3_8_MAX, 0.3, 12000, { reasoning_effort: "medium" }),
+      () => callOpenRouter(messages, OpenRouterModel.QWEN4_MAX, 0.3, 12000, { reasoning_effort: "medium" }),
       reportFn
     );
   }

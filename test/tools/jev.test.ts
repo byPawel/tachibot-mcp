@@ -19,7 +19,7 @@ describe("jev_decide tool", () => {
     });
     expect("body" in built).toBe(true);
     const body = (built as { body: any }).body;
-    expect(body.model).toBe(JEV_MODELS.JEV_1_13);
+    expect(body.model).toBe(JEV_MODELS.JEV_1_16);
     expect(body.state).toEqual({ ticket: "charged twice" });
     expect(body.questions.refund).toEqual({ type: "noul", instructions: "Refund requested?" });
     expect(body.questions.topic.criteria).toEqual({ Payments: "billing", Bugs: "defects" });

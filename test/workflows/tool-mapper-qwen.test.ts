@@ -4,7 +4,7 @@
  * BUG HISTORY (2026-08-14): tool-mapper's executeTool switch is a parallel
  * reimplementation with hand-written prompts, so it silently drifted from the
  * real MCP tools: the qwen_algo case ran QWQ-32B with a generic prompt while
- * the real qwen_algo tool runs Qwen3.8-Max (reasoning_effort=medium) with the
+ * the real qwen_algo tool runs Qwen4 Max (reasoning_effort=medium) with the
  * Principal Algorithm Engineer protocol; the qwq_reason case lost the
  * 4-persona (OPTIMIST/PESSIMIST/DOMAIN EXPERT/CONTRARIAN) protocol entirely.
  * Both cases now delegate to the real tool objects.
@@ -51,7 +51,7 @@ const systemPromptOf = (body: any): string =>
   (body?.messages ?? []).find((m: any) => m.role === "system")?.content ?? "";
 
 describe("tool-mapper qwen_algo parity with the real MCP tool", () => {
-  it("runs Qwen3.8-Max with reasoning_effort=medium and the algo protocol", async () => {
+  it("runs Qwen4 Max with reasoning_effort=medium and the algo protocol", async () => {
     const result = await executeWorkflowTool(
       "qwen_algo",
       "analyze the complexity of this nested loop",
@@ -59,13 +59,13 @@ describe("tool-mapper qwen_algo parity with the real MCP tool", () => {
 
     expect(captured.url).toContain("openrouter.ai");
     // The bug: this was qwen/qwq-32b — a silently weaker model
-    expect(captured.body.model).toBe("qwen/qwen3.8-max-0902");
+    expect(captured.body.model).toBe("qwen/qwen4-max");
     // Unset effort behaves like "high" (~5 min, ~15x cost) — must be pinned
     expect(captured.body.reasoning_effort).toBe("medium");
     expect(systemPromptOf(captured.body)).toContain(
       "Principal Algorithm Engineer",
     );
-    expect(result.modelUsed).toBe("qwen/qwen3.8-max-0902");
+    expect(result.modelUsed).toBe("qwen/qwen4-max");
   });
 });
 

@@ -75,7 +75,7 @@ describe("callOpenRouter reasoning-budget exhaustion", () => {
       { content: "", finish: "length" },
       { content: "ok", finish: "stop" },
     );
-    await callOpenRouter(msgs, OpenRouterModel.QWEN3_8_MAX, 0.3, 12000, { reasoning_effort: "medium" });
+    await callOpenRouter(msgs, OpenRouterModel.QWEN4_MAX, 0.3, 12000, { reasoning_effort: "medium" });
     expect(bodies[1].reasoning_effort).toBe("medium");
     expect(bodies[1].max_tokens).toBe(36000);
   });

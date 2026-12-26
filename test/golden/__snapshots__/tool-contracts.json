@@ -977,7 +977,7 @@
       "additionalProperties": false,
       "properties": {
         "model": {
-          "description": "OpenRouter model id (default: typesafe/jev-1.13)",
+          "description": "OpenRouter model id (default: typesafe/jev-1.16)",
           "type": "string"
         },
         "questions": {

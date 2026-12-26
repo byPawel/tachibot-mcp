@@ -223,7 +223,7 @@ openai_reason({
 
 ### qwen_reason
 
-Heavy mathematical reasoning with Qwen3.8-Max (flagship Qwen reasoning model, 1M context). Put your PROBLEM in the `problem` parameter.
+Heavy mathematical reasoning with Qwen4 Max (flagship Qwen reasoning model, 1M context). Put your PROBLEM in the `problem` parameter.
 
 #### Parameters
 
@@ -1154,7 +1154,7 @@ Typed decisions from TypeSafe Jev via OpenRouter's System One endpoint (`/api/v1
 |-----------|------|----------|---------|-------------|
 | `state` | `string \| object` | Yes | - | Context to judge (e.g. `{request, policy, trace, answer}`) |
 | `questions` | `Record<string, Question>` | Yes | - | Named questions (see below) |
-| `model` | `string` | No | `typesafe/jev-1.13` | OpenRouter model id |
+| `model` | `string` | No | `typesafe/jev-1.16` | OpenRouter model id |
 
 Question: `{ type, instructions, criteria? }`
 - `noul` — yes/no probability. No `criteria`.

@@ -74,7 +74,7 @@ export const jevDecideTool = defineModelTool({
     questions: z
       .record(z.string(), questionSchema)
       .describe("Named questions, e.g. {refund: {type:'noul', instructions:'Is a refund requested?'}}"),
-    model: z.string().optional().describe("OpenRouter model id (default: typesafe/jev-1.13)"),
+    model: z.string().optional().describe("OpenRouter model id (default: typesafe/jev-1.16)"),
   }),
   execute: async (args) => {
     const built = buildJevRequest(args);

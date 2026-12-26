@@ -1,4 +1,4 @@
-import { detectSetup, buildClaudeCodeCommand, buildDesktopSnippet, listAvailableSkills, parseSkipSelection, installSkills } from "../../src/cli/init.js";
+import { buildWatchSteps, detectSetup, buildClaudeCodeCommand, buildDesktopSnippet, listAvailableSkills, parseSkipSelection, installSkills } from "../../src/cli/init.js";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -44,6 +44,25 @@ describe("tachibot init — detection and emission", () => {
     expect(parsed.mcpServers.tachibot.command).toBe("tachibot");
     expect(parsed.mcpServers.tachibot.env.TACHIBOT_PROFILE).toBe("full");
     expect(Object.keys(parsed.mcpServers.tachibot.env)).toContain("OPENROUTER_API_KEY");
+  });
+});
+
+describe("tachibot init — tachi-watch", () => {
+  const withAgent = (have: boolean) => ({
+    which: (bin: string) => bin === "claude" || (bin === "tachi-agent" && have),
+    exists: (_p: string) => false,
+  });
+
+  test("tells how to install tachi-agent and open the pane when it is not installed", () => {
+    const steps = buildWatchSteps(detectSetup({} as any, withAgent(false)));
+    expect(steps).toContain("npm i -g tachi-agent");
+    expect(steps).toContain("tachi-agent watch --open");
+  });
+
+  test("skips the install line when tachi-agent is already on PATH", () => {
+    const steps = buildWatchSteps(detectSetup({} as any, withAgent(true)));
+    expect(steps).not.toContain("npm i -g tachi-agent");
+    expect(steps).toContain("tachi-agent watch --open");
   });
 });
 

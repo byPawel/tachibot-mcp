@@ -5,6 +5,12 @@ All notable changes to TachiBot MCP will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- **Qwen4 Max replaces Qwen3.8 Max.** `qwen/qwen4-max` ($1.425/$4.275 per 1M tokens, was $2/$6; 1M context) now powers `qwen_algo`, `qwen_reason` and the `qwen_reason` juror, still at `medium` effort. It falls back to `qwen/qwen3.8-max-0902` and gets the same 600 s timeout.
+- **Jev 1.16 replaces Jev 1.13** in `jev_decide`: same System One endpoint and question types, $0.021 per 1M input tokens (was $0.042).
+
 ## [2.38.2] - 2026-12-14
 
 ### Changed

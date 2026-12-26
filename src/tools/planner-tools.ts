@@ -485,7 +485,7 @@ function codeAnalysisTool(): string {
     : pickEnabledTool(["deepseek_reason", "qwen_coder"]);
 }
 
-/** Draft-synthesis + 50% gate model: Qwen3.8 Max, else DeepSeek V4 Pro (same {problem, approach} params). */
+/** Draft-synthesis + 50% gate model: Qwen4 Max, else DeepSeek V4 Pro (same {problem, approach} params). */
 function synthesisReasonTool(): string {
   return pickEnabledTool(["qwen_reason", "deepseek_reason"]);
 }
@@ -493,7 +493,7 @@ function synthesisReasonTool(): string {
 const TOOL_MODEL_LABEL: Record<string, string> = {
   qwen_coder: "Qwen3-Coder-Next",
   deepseek_reason: "DeepSeek V4 Pro",
-  qwen_reason: "Qwen3.8 Max",
+  qwen_reason: "Qwen4 Max",
 };
 
 // ═══════════════════════════════════════════════════════════════════

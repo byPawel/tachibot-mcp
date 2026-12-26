@@ -112,14 +112,14 @@ const JUROR_ENTRIES: Record<JurorName, JurorEntry> = {
   qwen_reason: {
     label: "Qwen Reason (Mathematical)",
     role: "Apply rigorous mathematical and formal reasoning.",
-    model: () => effectiveOpenRouterModel(OpenRouterModel.QWEN3_8_MAX).id,
+    model: () => effectiveOpenRouterModel(OpenRouterModel.QWEN4_MAX).id,
     call: async (q) => callOpenRouter([
       { role: "system", content: jurorSystemPrompt("qwen_reason") },
       { role: "user", content: q }
-      // Effort MUST be set explicitly: Qwen3.8-Max's default behaves like "high"
+      // Effort MUST be set explicitly: Qwen3.8 Max's default behaved like "high"
       // (~5 min/call), and the panel waits on its slowest juror. "medium" answers
       // at the same depth in well under a minute.
-    ], OpenRouterModel.QWEN3_8_MAX, 0.3, JUROR_MAX_TOKENS, { reasoning_effort: "medium" }),
+    ], OpenRouterModel.QWEN4_MAX, 0.3, JUROR_MAX_TOKENS, { reasoning_effort: "medium" }),
   },
   kimi: {
     label: "Kimi (Step-by-Step)",

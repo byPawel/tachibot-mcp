@@ -319,7 +319,7 @@ export async function executeWorkflowTool(
         if (!qwenAlgoTool) {
           return buildResult("[Qwen algo tool requires OpenRouter API key. Add OPENROUTER_API_KEY to .env]", "error");
         }
-        // Delegate to the real tool: Qwen3.8-Max with reasoning_effort=medium
+        // Delegate to the real tool: Qwen4 Max with reasoning_effort=medium
         // and the full algorithm-analysis prompt (this case previously ran
         // QWQ-32B with a generic prompt — a silently weaker model)
         return buildResult(
@@ -332,7 +332,7 @@ export async function executeWorkflowTool(
             },
             { log: console.error },
           ),
-          OpenRouterModel.QWEN3_8_MAX
+          OpenRouterModel.QWEN4_MAX
         );
 
       // ============ KIMI TOOLS (via OpenRouter) ============
