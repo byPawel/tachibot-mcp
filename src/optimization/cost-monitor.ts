@@ -119,7 +119,7 @@ export class CostMonitor extends EventEmitter {
     super();
 
     // Clean up old records periodically
-    setInterval(() => this.cleanupOldRecords(), 60 * 60 * 1000); // Every hour
+    setInterval(() => this.cleanupOldRecords(), 60 * 60 * 1000).unref(); // Every hour
   }
 
   /**

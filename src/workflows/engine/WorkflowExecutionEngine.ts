@@ -11,6 +11,8 @@ import { modelRouter } from '../../optimization/model-router.js';
 import { tokenOptimizer } from '../../optimization/token-optimizer.js';
 import type { Workflow, WorkflowStep, ExecutionRecord, FileReference, WorkflowManifest } from '../workflow-types.js';
 import { WorkflowHelpers } from './WorkflowHelpers.js';
+import { planBatches } from './StepScheduler.js';
+import { assertWorkflowId, deleteCheckpoint, loadCheckpoint, saveCheckpoint } from './WorkflowCheckpoint.js';
 
 export { executeWorkflowImpl };
 
@@ -24,6 +26,8 @@ async function executeWorkflowImpl(
     truncateSteps?: boolean;
     maxStepTokens?: number;
     format?: 'summary' | 'detailed' | 'json';
+    /** Workflow ID of an interrupted run; its checkpoint supplies the input and variables. */
+    resumeFrom?: string;
   }
 ): Promise<string | Record<string, unknown>> {
     const workflow = parent.workflows.get(workflowName);
@@ -33,13 +37,20 @@ async function executeWorkflowImpl(
 
     // Generate unique workflow ID: YYYY-MM-DD-DayName-HH-MM-shortid
     // Example: 2025-11-23-Sunday-22-44-a1b2c3d4
-    const workflowId = generateWorkflowId();
+    // A resumed run keeps its original ID and output directory.
+    if (options?.resumeFrom !== undefined) assertWorkflowId(options.resumeFrom);
+    const workflowId = options?.resumeFrom ?? generateWorkflowId();
 
     // Setup output directory for file-based workflows
     // Uses WORKFLOW_OUTPUT_DIR env var (default: ./workflow-output)
     const config = loadConfig();
     const baseOutputDir = config.workflow.outputDir;
     const outputDir = path.join(process.cwd(), baseOutputDir, workflowName, workflowId);
+
+    // Both throw before anything runs or is recorded
+    const batches = planBatches(workflow.steps);
+    const resumed = options?.resumeFrom !== undefined ? await loadCheckpoint(outputDir, workflow) : undefined;
+    if (resumed) input = resumed.input;
 
     // Initialize execution tracking
     const execution: ExecutionRecord = {
@@ -49,7 +60,7 @@ async function executeWorkflowImpl(
       startTime: new Date(),
       status: "running",
       cost: 0,
-      outputs: [],
+      outputs: resumed?.outputs ?? [],
     };
     parent.executionHistory.push(execution);
 
@@ -57,7 +68,7 @@ async function executeWorkflowImpl(
     console.error(`   To monitor progress: tail -f ${path.join(outputDir, 'manifest.json')}\n`);
 
     // Merge variables
-    const variables: Record<string, any> = {
+    const variables: Record<string, any> = resumed?.variables ?? {
       ...workflow.variables,
       ...options?.variables,
       input,
@@ -71,12 +82,13 @@ async function executeWorkflowImpl(
     console.error(`📊 Step numbering calculated:`, stepNumberEntries.map(([name, num]) => `${num}: ${name}`).join(', '));
 
     // Execute steps
-    const stepOutputs: Record<string, FileReference> = {};
-    let previousOutput: string = input;
+    const stepOutputs: Record<string, FileReference> = resumed?.stepOutputs ?? {};
+    let previousOutput: string = resumed?.previousOutput ?? input;
+    const completedSteps = new Set<number>(resumed?.completedSteps);
 
     // Initialize output directory if ANY step has saveToFile
     const needsFileOutput = workflow.steps.some((s: WorkflowStep) => s.saveToFile);
-    if (needsFileOutput) {
+    if (needsFileOutput && !resumed) {
       try {
         await fsPromises.mkdir(outputDir, { recursive: true });
 
@@ -103,8 +115,15 @@ async function executeWorkflowImpl(
       }
     }
 
+    // Checkpoints hold full step outputs, so only write them for workflows that already use the disk
+    const canCheckpoint = !options?.dryRun && (needsFileOutput || Boolean(workflow.settings?.autoSynthesis?.enabled));
+    const checkpointInterval = workflow.settings?.autoSynthesis?.checkpointInterval ?? 0;
+    let checkpointTokens = 0;
+    let checkpointSaved = Boolean(resumed);
+
     try {
-      for (let i = 0; i < workflow.steps.length; i++) {
+      /** Run one step. Resolves to its history record, or undefined if its condition skipped it. */
+      const runStep = async (i: number): Promise<ExecutionRecord['outputs'][number] | undefined> => {
         const step = workflow.steps[i];
 
         // Check condition — a false `if` skips the step. (Previously it only
@@ -117,7 +136,7 @@ async function executeWorkflowImpl(
           const shouldRun = WorkflowHelpers.evaluateCondition(step.condition.if, conditionContext);
           if (!shouldRun) {
             console.error(`⏭️ Skipping step: ${step.name} (condition false: ${step.condition.if})`);
-            continue;
+            return undefined;
           }
         }
 
@@ -311,14 +330,13 @@ async function executeWorkflowImpl(
               console.error(`✅ Available variables now: [${Object.keys(variables).join(', ')}]`);
             }
 
-            previousOutput = cachedFileRef.summary;
-            execution.outputs.push({
+            // Skip tool execution
+            return {
               step: step.name,
               input: '[cached]',
               output: cachedFileRef.summary,
               filePath: cachedFileRef.filePath || undefined
-            });
-            continue;  // Skip tool execution
+            };
           }
 
           // When not cached, optimized.prompt contains the compressed INPUT
@@ -550,16 +568,13 @@ step.output keys: ${step.output ? Object.keys(step.output).join(', ') : 'null'}
           }
         }
 
-        // Update previous output with summary for chaining
-        previousOutput = fileRef.summary;
-
-        // Store summary in execution history (not full content)
-        execution.outputs.push({
+        // Summary for the execution history and for chaining (not full content)
+        const record = {
           step: step.name,
           input: parent.extractInputSummary(stepInput),
           output: fileRef.summary,
           filePath: fileRef.filePath || undefined
-        });
+        };
 
         console.error(`📦 Created FileReference: ${fileRef.sizeBytes} bytes → ${fileRef.summary.length} char summary`);
 
@@ -591,28 +606,48 @@ step.output keys: ${step.output ? Object.keys(step.output).join(', ') : 'null'}
             sizeBytes: fileRef.sizeBytes
           };
 
-        // Check if we should run next step in parallel
-        if (step.parallel && i < workflow.steps.length - 1) {
-          // In a real implementation, you'd use Promise.all or similar
-          console.error(`🔀 Next step will run in parallel`);
+        return record;
+      };
+
+      for (const batch of batches) {
+        const pending = batch.filter((i) => !completedSteps.has(i));
+        if (pending.length > 1) {
+          console.error(`🔀 Running ${pending.length} steps in parallel: ${pending.map((i) => workflow.steps[i].name).join(', ')}`);
         }
 
-        // Progressive checkpointing during workflow execution
-        const autoSynthesis = workflow.settings?.autoSynthesis;
-        if (autoSynthesis?.enabled && outputDir) {
-          const checkpointInterval = autoSynthesis.checkpointInterval ?? 10000;
-          const accumulatedResults = Object.values(stepOutputs);
-          const totalTokens = parent.estimateTotalTokens(accumulatedResults);
-          const logLevel = autoSynthesis.logLevel ?? 'info';
-
-          if (totalTokens > 0 && totalTokens % checkpointInterval < 5000) {
-            await parent.createCheckpoint(workflowName, outputDir, variables, i);
-            if (logLevel !== 'silent' && logLevel !== 'error') {
-              console.error(`💾 Checkpoint created at step ${i + 1}/${workflow.steps.length}`);
-              console.error(`   Total tokens: ${totalTokens}`);
-              console.error(`   Variables saved: ${Object.keys(variables).length}`);
-            }
+        // allSettled: one failing step must not discard its batch-mates' finished work
+        const settled = await Promise.allSettled(pending.map(runStep));
+        const failures: Error[] = [];
+        settled.forEach((outcome, n) => {
+          if (outcome.status === 'rejected') {
+            failures.push(outcome.reason instanceof Error ? outcome.reason : new Error(String(outcome.reason)));
+            return;
           }
+          completedSteps.add(pending[n]);
+          if (outcome.value) {
+            execution.outputs.push(outcome.value);
+            previousOutput = outcome.value.output;
+          }
+        });
+
+        if (canCheckpoint && pending.length > 0) {
+          const tokens = parent.estimateTotalTokens(Object.values(stepOutputs));
+          if (failures.length > 0 || tokens - checkpointTokens >= checkpointInterval) {
+            checkpointTokens = tokens;
+            checkpointSaved = await saveCheckpoint(outputDir, workflow, {
+              input, previousOutput, variables, stepOutputs,
+              completedSteps: [...completedSteps],
+              outputs: execution.outputs,
+            }).then(() => true, (error) => {
+              console.error('⚠️  Could not save checkpoint:', error);
+              return checkpointSaved;
+            });
+          }
+        }
+
+        if (failures.length === 1) throw failures[0];
+        if (failures.length > 1) {
+          throw new Error(failures.map((failure) => failure.message).join('\n'));
         }
       }
 
@@ -723,8 +758,8 @@ step.output keys: ${step.output ? Object.keys(step.output).join(', ') : 'null'}
       execution.endTime = new Date();
 
       // Delete checkpoint on successful completion
-      if (workflow.settings?.autoSynthesis?.enabled && outputDir) {
-        await parent.deleteCheckpoint(outputDir);
+      if (checkpointSaved) {
+        await deleteCheckpoint(outputDir).catch((error) => console.error('⚠️  Could not delete checkpoint:', error));
       }
 
       // Workflow complete - manifest.json contains full execution details
@@ -744,6 +779,13 @@ step.output keys: ${step.output ? Object.keys(step.output).join(', ') : 'null'}
       // Manifest will reflect failed status
       console.error(`\n❌ Workflow failed. Check manifest: ${path.join(outputDir, 'manifest.json')}\n`);
 
+      if (checkpointSaved) {
+        const message = error instanceof Error ? error.message : String(error);
+        throw Object.assign(
+          new Error(`${message}\nFinished steps were saved. Continue with resumeFrom: "${workflowId}"`),
+          { cause: error },
+        );
+      }
       throw error;
     }
 }

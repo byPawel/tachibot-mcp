@@ -139,6 +139,7 @@ export { WorkflowSchema, WorkflowStepSchema };
 import { VariableInterpolator } from "./engine/VariableInterpolator.js";
 import { StepParameterResolver } from "./engine/StepParameterResolver.js";
 import { WorkflowHelpers } from "./engine/WorkflowHelpers.js";
+import { expandToolGroups } from "./engine/StepScheduler.js";
 import { WorkflowDiscovery } from "./engine/WorkflowDiscovery.js";
 import { WorkflowFileManager } from "./engine/WorkflowFileManager.js";
 import { WorkflowOutputFormatter } from "./engine/WorkflowOutputFormatter.js";
@@ -204,7 +205,7 @@ export class CustomWorkflowEngine {
     this.loadUserWorkflows();
 
     // Start session cleanup interval (stored for proper cleanup)
-    this.cleanupIntervalRef = setInterval(() => this.cleanupStaleSessions(), CLEANUP_INTERVAL_MS);
+    this.cleanupIntervalRef = setInterval(() => this.cleanupStaleSessions(), CLEANUP_INTERVAL_MS).unref();
     console.error('  ✓ Session cleanup interval started (5 min)');
   }
 
@@ -437,6 +438,7 @@ export class CustomWorkflowEngine {
       truncateSteps?: boolean;
       maxStepTokens?: number;
       format?: 'summary' | 'detailed' | 'json';
+      resumeFrom?: string;
     },
   ): Promise<string | Record<string, unknown>> {
     const workflow = this.workflows.get(workflowName);
@@ -603,25 +605,6 @@ export class CustomWorkflowEngine {
   }
 
   /**
-   * Create checkpoint (stub for now)
-   */
-  async createCheckpoint(
-    workflowName: string,
-    outputDir: string,
-    variables: Record<string, any>,
-    stepIndex: number
-  ): Promise<void> {
-    // Implementation to be added if needed
-  }
-
-  /**
-   * Delete checkpoint (stub for now)
-   */
-  async deleteCheckpoint(outputDir: string): Promise<void> {
-    // Implementation to be added if needed
-  }
-
-  /**
    * List available workflows
    */
   listWorkflows(): Array<{
@@ -674,7 +657,7 @@ export class CustomWorkflowEngine {
         : yaml.stringify(workflow);
 
     fs.writeFileSync(filepath, content);
-    this.workflows.set(workflow.name, workflow);
+    this.workflows.set(workflow.name, expandToolGroups(workflow));
 
     console.error(`✅ Saved workflow: ${workflow.name} to ${filepath}`);
   }
@@ -691,6 +674,7 @@ export class CustomWorkflowEngine {
       truncateSteps?: boolean;
       maxStepTokens?: number;
       format?: 'summary' | 'detailed' | 'json';
+      resumeFrom?: string;
     }
   ): Promise<string | Record<string, unknown>> {
     // Load workflow from file

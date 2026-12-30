@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Interrupted workflows can be resumed.** Workflows that save files write a `checkpoint.json` as they go, and `workflow({ ..., resumeFrom: "<workflow id>" })` continues from the last finished step. The error from a failed run names the ID. Checkpoints were previously logged but never written.
+
+### Fixed
+- **Parallel workflow steps now run in parallel.** `parallel: true` and `dependsOn` were accepted but every step still ran one after another. Neighbouring steps now run together unless one uses another's output.
+- **`tools: [...]` steps work.** The parallel form recommended in `docs/WORKFLOWS.md` failed to load.
+- **`general-judge` runs all four Phase 1 models together.** `perplexity-ask` was missing its `parallel` marker.
+- **Output file numbers match what ran together.** The step after a parallel batch was numbered as part of it.
+
 ### Changed
 - **Qwen4 Max replaces Qwen3.8 Max.** `qwen/qwen4-max` ($1.425/$4.275 per 1M tokens, was $2/$6; 1M context) now powers `qwen_algo`, `qwen_reason` and the `qwen_reason` juror, still at `medium` effort. It falls back to `qwen/qwen3.8-max-0902` and gets the same 600 s timeout.
 - **Jev 1.16 replaces Jev 1.13** in `jev_decide`: same System One endpoint and question types, $0.021 per 1M input tokens (was $0.042).

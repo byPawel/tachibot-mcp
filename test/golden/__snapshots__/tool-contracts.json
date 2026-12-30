@@ -2797,6 +2797,10 @@
           "description": "Input query for the workflow",
           "type": "string"
         },
+        "resumeFrom": {
+          "description": "Workflow ID of an interrupted run to continue. Reuses its original query and finished steps",
+          "type": "string"
+        },
         "truncateSteps": {
           "description": "Truncate step outputs (default: true)",
           "type": "boolean"

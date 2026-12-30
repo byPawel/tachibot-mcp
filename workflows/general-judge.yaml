@@ -65,6 +65,7 @@ steps:
     input:
       query: "${query} best practices"
       searchRecency: "month"
+    parallel: true
     saveToFile: true
     maxTokens: 3000
     output:

@@ -10,6 +10,7 @@ Build complex multi-step AI orchestrations with YAML/JSON. Chain unlimited tools
 - [Basic Workflow Structure](#basic-workflow-structure)
 - [Variable Interpolation](#variable-interpolation)
 - [Parallel Execution](#parallel-execution)
+- [Resuming an Interrupted Workflow](#resuming-an-interrupted-workflow)
 - [Advanced Features](#advanced-features)
   - [Token Limits & Cost Control](#token-limits--cost-control)
   - [Conditional Execution](#conditional-execution)
@@ -83,7 +84,7 @@ interface WorkflowConfig {
     autoSynthesis?: {
       enabled?: boolean;           // Enable auto-synthesis (default: true)
       tokenThreshold?: number;     // Trigger at N tokens (default: 20000)
-      checkpointInterval?: number; // Checkpoint every N tokens (default: 10000)
+      checkpointInterval?: number; // Checkpoint every N tokens (default: after every batch)
       synthesisTool?: string;      // Tool for synthesis (default: 'gemini_analyze_text')
       synthesisMaxTokens?: number; // Max tokens for synthesis (default: 6000)
       maxRetries?: number;         // Retry synthesis on failure (default: 3)
@@ -258,49 +259,99 @@ steps:
       variable: synchronized_result
 ```
 
+Each listed tool becomes its own step, named `{group}-{tool}` (`diverse-sensing-grok_search`; a repeated tool gets `-2`, `-3`). To run a tool under a name of your choice, set both `name` and `tool` on the entry. Other settings on the group, such as `saveToFile`, `maxTokens` or `condition`, apply to every tool in it. A later step can wait for the whole group with `dependsOn: [diverse-sensing]`.
+
 ### Method 2: Individual Parallel Steps
 
-Mark individual steps with `parallel: true`. All consecutive parallel steps run together:
+Mark individual steps with `parallel: true`. Consecutive parallel steps run together:
 
 ```yaml
 steps:
   # These 3 steps run in parallel (all have parallel: true)
-  - tool: gemini_brainstorm
-    params:
+  - name: gemini
+    tool: gemini_brainstorm
+    input:
       prompt: "Analyze ${query}"
-    output: gemini_result
+    output:
+      variable: gemini_result
     parallel: true
 
-  - tool: grok_search
-    params:
+  - name: grok
+    tool: grok_search
+    input:
       query: "${query}"
-    output: grok_result
+    output:
+      variable: grok_result
     parallel: true
 
-  - tool: perplexity_ask
-    params:
+  - name: perplexity
+    tool: perplexity_ask
+    input:
       query: "${query}"
-    output: perplexity_result
+    output:
+      variable: perplexity_result
     parallel: true
 
   # This step waits for all parallel steps above
-  - tool: think
-    params:
+  - name: synthesize
+    tool: think
+    input:
       thought: "Synthesize: ${gemini_result}, ${grok_result}, ${perplexity_result}"
-    output: final_result
+    output:
+      variable: final_result
+```
+
+### Method 3: `dependsOn`
+
+Steps that declare `dependsOn` run together as soon as the steps they name have finished:
+
+```yaml
+steps:
+  - name: search
+    tool: grok_search
+    input: { query: "${query}" }
+
+  # Both start when search finishes
+  - name: reason
+    tool: grok_reason
+    input: { problem: "${search.output}" }
+    dependsOn: [search]
+
+  - name: critique
+    tool: kimi_thinking
+    input: { problem: "${search.output}" }
+    dependsOn: [search]
+
+  - name: verdict
+    tool: gemini_analyze_text
+    input: { text: "${reason.output} ${critique.output}" }
+    dependsOn: [reason, critique]
 ```
 
 ### How Parallel Execution Works
 
-- **Automatic batching** - The workflow engine batches consecutive `parallel: true` steps
-- **Wait for completion** - The next non-parallel step waits for all parallel steps to finish
-- **Variable access** - Each parallel step outputs to its own variable, accessible in later steps
-- **Error handling** - If one parallel step fails, others continue; errors are collected
-- **Performance gain** - 4 parallel steps take ~1x time instead of 4x sequential time
+- **Order is kept** - Only neighbouring steps run together; the engine never moves a step. A step with neither `parallel` nor `dependsOn` runs alone
+- **Links are detected** - If a parallel step uses a neighbour's output (a `${variable}`, a condition, `loadFiles`, `previousStep`), it waits for that neighbour even without `dependsOn`
+- **Wait for completion** - The next step waits for every step running in parallel
+- **Error handling** - If one parallel step fails, the others still finish. The workflow only stops if the failed step has `condition.failOnError: true`
+- **File numbers** - Steps that ran together share a number: `1-`, `2a-`, `2b-`, `3-`
+- **Step-by-step mode** - `workflow_start` / `continue_workflow` still run one step per call
 
-**Performance Example:**
-- **Sequential:** 4 models × 5 seconds each = 20 seconds total
-- **Parallel:** 4 models running simultaneously = ~5 seconds total
+**Timing:** a parallel batch takes about as long as its slowest step.
+
+## Resuming an Interrupted Workflow
+
+If a workflow saves files (any step with `saveToFile: true`) or has `autoSynthesis` enabled, the engine writes `checkpoint.json` to the run's output directory as steps finish. When a run stops early, the error names the workflow ID to continue from:
+
+```
+workflow({ name: "general-judge", query: "...", resumeFrom: "2026-12-30-Wednesday-21-10-a1b2c3d4" })
+```
+
+- Finished steps are not run again, and the original query and variables are reused (`query` is ignored)
+- A step that failed without `failOnError` counts as finished, with empty output
+- If the server was killed, the workflow ID is the directory name under `workflow-output/{workflow-name}/`
+- Resuming is refused if the workflow's steps have changed since the checkpoint
+- The checkpoint holds full step outputs. It is deleted when the workflow completes
 
 ## Advanced Features
 
@@ -460,7 +511,7 @@ Use Read tool on saved files for full detailed analysis.
 - ✅ **Prevents failures**: No more 25k token MCP limit errors
 - ✅ **Automatic**: No manual synthesis steps needed
 - ✅ **Transparent**: Full outputs saved to disk, summary returned
-- ✅ **Fault-tolerant**: Checkpoints every 10k tokens, retry on failure
+- ✅ **Fault-tolerant**: Resumable checkpoints, retry on failure
 - ✅ **Configurable**: Disable or customize via settings
 
 **Disabling Auto-Synthesis:**

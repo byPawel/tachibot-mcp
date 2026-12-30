@@ -28,8 +28,8 @@ export const WorkflowStepSchema = z.object({
       failOnError: z.boolean().optional(),
     })
     .optional(),
-  parallel: z.boolean().optional(), // Run in parallel with next step
-  dependsOn: z.array(z.string()).optional(), // Step dependencies for parallel execution
+  parallel: z.boolean().optional(), // Run together with neighbouring parallel steps
+  dependsOn: z.array(z.string()).optional(), // Steps to wait for; steps with met dependencies run together
   retry: z
     .object({
       attempts: z.number().default(3),

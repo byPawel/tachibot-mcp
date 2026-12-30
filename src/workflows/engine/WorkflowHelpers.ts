@@ -3,92 +3,22 @@
  * Small helper functions for workflow processing
  */
 
-import { WorkflowStep, Workflow } from '../workflow-types.js';
+import { Workflow } from '../workflow-types.js';
+import { planBatches } from './StepScheduler.js';
 
 export class WorkflowHelpers {
   /**
-   * Group workflow steps by dependencies for parallel execution
-   * Steps with no dependencies run first, then steps depending on them, etc.
-   */
-  static groupStepsByDependencies(steps: WorkflowStep[]): WorkflowStep[][] {
-    const groups: WorkflowStep[][] = [];
-    const processed = new Set<string>();
-
-    while (processed.size < steps.length) {
-      const group: WorkflowStep[] = [];
-
-      for (const step of steps) {
-        if (processed.has(step.name)) continue;
-
-        // Check if all dependencies are satisfied
-        const ready = !step.dependsOn ||
-          step.dependsOn.every(dep => processed.has(dep));
-
-        if (ready) {
-          group.push(step);
-        }
-      }
-
-      if (group.length === 0) {
-        throw new Error('Circular dependency detected in workflow steps');
-      }
-
-      groups.push(group);
-      group.forEach(step => processed.add(step.name));
-    }
-
-    return groups;
-  }
-
-  /**
-   * Calculate step numbers for display (handles parallel execution)
-   * Example: step1=1, step2=2, step3=3a, step4=3b (parallel), step5=4
-   *
-   * Rules:
-   * - Steps are SEQUENTIAL by default (1, 2, 3...)
-   * - Steps marked with `parallel: true` share the same number (3a, 3b)
-   * - The `parallel` flag means "run in parallel with NEXT step"
+   * Step numbers for display and filenames. Steps that run together share a
+   * number: 1, 2a, 2b, 3.
    */
   static calculateStepNumbers(workflow: Workflow): Map<string, string> {
     const stepNumbers = new Map<string, string>();
-    let sequentialNumber = 1;
-    let i = 0;
-
-    while (i < workflow.steps.length) {
-      const step = workflow.steps[i];
-
-      // Check if this step and subsequent steps form a parallel group
-      const parallelGroup: WorkflowStep[] = [step];
-      let j = i + 1;
-
-      // If current step has parallel flag, collect all subsequent parallel steps
-      if (step.parallel === true) {
-        while (j < workflow.steps.length && workflow.steps[j - 1].parallel === true) {
-          parallelGroup.push(workflow.steps[j]);
-          j++;
-        }
-      }
-
-      // Assign numbers
-      console.error(`[WorkflowHelpers] Step ${step.name}: parallelGroup.length = ${parallelGroup.length}`);
-      if (parallelGroup.length === 1) {
-        // Single sequential step
-        stepNumbers.set(step.name, String(sequentialNumber));
-        console.error(`[WorkflowHelpers] Assigned sequential: ${step.name} -> ${sequentialNumber}`);
-      } else {
-        // Parallel group - use letters (3a, 3b, 3c)
-        console.error(`[WorkflowHelpers] Parallel group with ${parallelGroup.length} steps`);
-        parallelGroup.forEach((parallelStep, index) => {
-          const letter = String.fromCharCode(97 + index); // 97 = 'a'
-          stepNumbers.set(parallelStep.name, `${sequentialNumber}${letter}`);
-          console.error(`[WorkflowHelpers] Assigned parallel: ${parallelStep.name} -> ${sequentialNumber}${letter}`);
-        });
-      }
-
-      sequentialNumber++;
-      i = j;
-    }
-
+    planBatches(workflow.steps).forEach((batch, batchIndex) => {
+      batch.forEach((stepIndex, position) => {
+        const letter = batch.length > 1 ? String.fromCharCode(97 + position) : '';
+        stepNumbers.set(workflow.steps[stepIndex].name, `${batchIndex + 1}${letter}`);
+      });
+    });
     return stepNumbers;
   }
 

@@ -10,6 +10,7 @@ import { getConfigDir } from '../../utils/paths.js';
 import { fileURLToPath } from 'url';
 import { dirname } from 'path';
 import { Workflow } from '../workflow-types.js';
+import { expandToolGroups } from './StepScheduler.js';
 
 export interface ValidationError {
   file: string;
@@ -106,7 +107,7 @@ export class WorkflowDiscovery {
 
           const variables = data.variables || {};
           const preprocessed = this.options.preprocessVariables(data, variables);
-          const workflow = this.options.workflowSchema.parse(preprocessed);
+          const workflow = this.options.workflowSchema.parse(expandToolGroups(preprocessed));
 
           // Later sources override earlier ones (Project > User > Built-in)
           if (this.workflows.has(workflow.name)) {
@@ -148,7 +149,7 @@ export class WorkflowDiscovery {
 
     const variables = data.variables || {};
     const preprocessed = this.options.preprocessVariables(data, variables);
-    const workflow = this.options.workflowSchema.parse(preprocessed);
+    const workflow = this.options.workflowSchema.parse(expandToolGroups(preprocessed));
 
     return workflow;
   }

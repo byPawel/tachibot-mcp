@@ -4,6 +4,7 @@
 
 import { parse as yamlParse } from 'yaml';
 import { ValidationError, Workflow } from './types.js';
+import { expandToolGroups } from '../workflows/engine/StepScheduler.js';
 
 export class SyntaxValidator {
   validate(workflowContent: string, isJson: boolean = false): {
@@ -30,6 +31,9 @@ export class SyntaxValidator {
         });
         return { valid: false, errors };
       }
+
+      // Validate what the engine will actually run
+      workflow = expandToolGroups(workflow);
 
       // Validate required fields
       if (!workflow.name) {

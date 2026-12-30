@@ -1400,6 +1400,7 @@ Execute workflows with Ink rendering, comparison table, and optional AI judge.
 | `compare` | `boolean` | No | `true` | Show comparison summary table |
 | `judge` | `boolean` | No | - | Enable AI judge to evaluate all steps at the end |
 | `judgeTool` | `string` | No | `"gemini_analyze_text"` | Tool used for judging |
+| `resumeFrom` | `string` | No | - | Workflow ID of an interrupted run to continue ([details](WORKFLOWS.md#resuming-an-interrupted-workflow)) |
 | `maxStepTokens` | `number` | No | `2500` | Max tokens per step |
 | `truncateSteps` | `boolean` | No | `true` | Truncate step outputs |
 

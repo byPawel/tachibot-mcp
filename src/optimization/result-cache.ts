@@ -33,7 +33,7 @@ export class ResultCache {
     if (ttl) this.ttl = ttl;
     
     // Periodic cleanup
-    setInterval(() => this.cleanup(), 60000); // Every minute
+    setInterval(() => this.cleanup(), 60000).unref(); // Every minute
   }
 
   async get(key: string): Promise<any | null> {

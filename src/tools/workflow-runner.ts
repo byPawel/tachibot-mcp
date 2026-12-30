@@ -120,6 +120,7 @@ export function registerWorkflowTools(server: FastMCP) {
       compare: z.boolean().optional().describe('Show comparison summary table (default: true)'),
       judge: z.boolean().optional().describe('Enable AI judge to evaluate all steps at end'),
       judgeTool: z.string().optional().describe('Tool for judging (default: gemini_analyze_text)'),
+      resumeFrom: z.string().optional().describe('Workflow ID of an interrupted run to continue. Reuses its original query and finished steps'),
     }),
     execute: async (args: {
       name?: string;
@@ -131,6 +132,7 @@ export function registerWorkflowTools(server: FastMCP) {
       compare?: boolean;
       judge?: boolean;
       judgeTool?: string;
+      resumeFrom?: string;
     }, context?: MCPToolContext) => {
       try {
         // Validation: must specify exactly one
@@ -173,6 +175,7 @@ export function registerWorkflowTools(server: FastMCP) {
               variables: { query: args.query },
               truncateSteps: args.truncateSteps,
               maxStepTokens: args.maxStepTokens,
+              resumeFrom: args.resumeFrom,
               format: 'json',  // Get structured data for proper Ink rendering
             }
           );
@@ -185,6 +188,7 @@ export function registerWorkflowTools(server: FastMCP) {
               variables: { query: args.query },
               truncateSteps: args.truncateSteps,
               maxStepTokens: args.maxStepTokens,
+              resumeFrom: args.resumeFrom,
               format: 'json',  // Get structured data for proper Ink rendering
             }
           );
