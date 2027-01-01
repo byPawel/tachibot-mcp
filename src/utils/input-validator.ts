@@ -21,16 +21,17 @@ export const MAX_SYSTEM_PROMPT_LENGTH = 5000;
  */
 export type ValidationContext = 'user-input' | 'code-analysis' | 'llm-orchestration';
 
+// No `g` flag on these: with it, `.test()` resumes after the last match and misses a repeat.
 // Patterns always blocked (even in code analysis) - these are truly dangerous
 const CRITICAL_PATTERNS = [
-  /\x00/g,                        // Null byte injection - never legitimate
+  /\x00/,                         // Null byte injection - never legitimate
 ];
 
 // Patterns blocked in user-input context but allowed in code contexts
 const USER_INPUT_PATTERNS = [
-  /<\s*script/gi,                 // XSS attempts - block in user input
-  /\b(exec|eval)\s*\(/gi,         // Code execution - block in user input
-  /;\s*(rm|del|format|drop\s+table)/gi,  // Command/SQL injection
+  /<\s*script/i,                  // XSS attempts - block in user input
+  /\b(exec|eval)\s*\(/i,          // Code execution - block in user input
+  /;\s*(rm|del|format|drop\s+table)/i,   // Command/SQL injection
 ];
 
 // Legacy: Combined patterns for backward compatibility (default behavior)
