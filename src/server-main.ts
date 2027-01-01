@@ -328,7 +328,7 @@ safeAddTool({
   execute: async (args: ThinkArgs, context: MCPContext): Promise<string> => {
     const { log } = context;
     // Validate and sanitize input
-    const validation = validateToolInput(args.thought);
+    const validation = validateToolInput(args.thought, 'llm-orchestration');
     if (!validation.valid) {
       throw new UserError(validation.error || "Invalid thought input");
     }
@@ -383,13 +383,13 @@ safeAddTool({
     } = args;
 
     // Validate and sanitize input
-    const queryValidation = validateToolInput(query);
+    const queryValidation = validateToolInput(query, 'llm-orchestration');
     if (!queryValidation.valid) {
       throw new UserError(queryValidation.error || "Invalid query input");
     }
     query = queryValidation.sanitized; // Replace with sanitized version
 
-    const contextValidation = context ? validateToolInput(context) : { valid: true, sanitized: context };
+    const contextValidation = context ? validateToolInput(context, 'llm-orchestration') : { valid: true, sanitized: context };
     if (!contextValidation.valid) {
       throw new UserError(contextValidation.error || "Invalid context input");
     }
@@ -578,7 +578,7 @@ MemoryProvider: Pluggable memory (dokoro, mem0, custom). Set TACHIBOT_MEMORY_PRO
     const { log } = context;
     try {
       // Validate and sanitize thought input
-      const validation = validateToolInput(args.thought);
+      const validation = validateToolInput(args.thought, 'llm-orchestration');
       if (!validation.valid) {
         throw new UserError(validation.error || "Invalid thought input");
       }

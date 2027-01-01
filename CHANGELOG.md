@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Qwen4 Max replaces Qwen3.8 Max.** `qwen/qwen4-max` ($1.425/$4.275 per 1M tokens, was $2/$6; 1M context) now powers `qwen_algo`, `qwen_reason` and the `qwen_reason` juror, still at `medium` effort. It falls back to `qwen/qwen3.8-max-0902` and gets the same 600 s timeout.
 - **Jev 1.16 replaces Jev 1.13** in `jev_decide`: same System One endpoint and question types, $0.021 per 1M input tokens (was $0.042).
 
+### Fixed
+- **OpenAI tools accept code.** A prompt or file containing ordinary code such as `regex.exec(` or a `<script>` tag was refused with "Input contains potentially malicious content" before it reached OpenAI. This affected `openai_reason`, `openai_code_review` and the GPT seat in `jury`, `diff_review` and `plan_critique`. OpenAI calls now follow the same input rules as Grok and Gemini, and so do `nextThought`, `think` and `focus`, which refused the same text.
+- **The input filter gives the same verdict every time.** After one rejection it could let the next identical input through.
+
 ## [2.38.2] - 2026-12-14
 
 ### Changed

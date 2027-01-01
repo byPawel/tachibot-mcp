@@ -304,7 +304,8 @@ async function callOpenAIImpl(
     if (skipValidation) {
       return msg; // Skip validation for internal workflow calls
     }
-    const validation = validateToolInput(msg.content);
+    // Same rules as Grok and Gemini: this text goes to a model, never to a shell, and is often code.
+    const validation = validateToolInput(msg.content, 'llm-orchestration');
     if (!validation.valid) {
       throw new Error(validation.error || "Invalid message content");
     }
