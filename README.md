@@ -4,7 +4,7 @@
 
 ### Multi-Model AI Orchestration Platform
 
-[![Version](https://img.shields.io/badge/version-2.38.2-blue.svg)](https://www.npmjs.com/package/tachibot-mcp)
+[![Version](https://img.shields.io/badge/version-2.38.3-blue.svg)](https://www.npmjs.com/package/tachibot-mcp)
 [![Tools](https://img.shields.io/badge/tools-66_active-brightgreen.svg)](#-tool-ecosystem-66-tools)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-green.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.0.0-brightgreen.svg)](https://nodejs.org)
@@ -29,6 +29,11 @@ from Claude Code, Claude Desktop, Cursor, or any MCP client.
 ---
 
 ## What's New
+
+### v2.38.3
+- **OpenAI tools accept code.** Prompts and files with ordinary code such as `regex.exec(` or a `<script>` tag were refused before they reached OpenAI. The same is fixed in `nextThought`, `think` and `focus`.
+- **Qwen4 Max replaces Qwen3.8 Max** in `qwen_algo`, `qwen_reason` and the `qwen_reason` juror, at $1.425/$4.275 (was $2/$6). It falls back to Qwen3.8 Max.
+- **Jev 1.16 replaces Jev 1.13** in `jev_decide`, at half the input price.
 
 ### v2.38.2
 - **GPT-6.3 Astra is the OpenAI default.** `gpt-6.3-astra` replaces `gpt-6.2-astra` at the same $8/$40 and falls back to it when a key has no 6.3 access.
